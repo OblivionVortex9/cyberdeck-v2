@@ -35,6 +35,8 @@ jobs:
         shell: bash
     env:
       DEBIAN_FRONTEND: noninteractive
+      LANG: C.UTF-8
+      LC_ALL: C.UTF-8
       QT_QPA_PLATFORM: offscreen
       QT_QUICK_BACKEND: software
       QSG_RENDER_LOOP: basic

@@ -4,6 +4,10 @@ A native Linux desktop UI built with **C++17 and Qt Quick/QML**. Hologram
 panels show live hardware, network and session information behind ordinary
 application windows, with matching KDE Plasma and GNOME taskbar integrations.
 
+**Source preview:** [download v2.0.0-preview.1](https://github.com/OblivionVortex9/cyberdeck-v2/releases/tag/v2.0.0-preview.1)
+or clone this repository. Review the compatibility table before installing;
+this preview does not certify every Linux desktop configuration.
+
 **Source distribution:** the project owner confirmed generation of the bundled
 wallpaper in their own ChatGPT account and approved its inclusion and
 redistribution with Cyberdeck v2, downloads and previews. Component licenses
@@ -75,6 +79,11 @@ JetBrains Mono is bundled under the [SIL OFL](docs/FONT-LICENSE.md).
 
 Extract the source download or clone the repository, then run from its root as
 the normal graphical-session user:
+
+```bash
+git clone https://github.com/OblivionVortex9/cyberdeck-v2.git
+cd cyberdeck-v2
+```
 
 ```bash
 ./scripts/install.sh

@@ -11,6 +11,7 @@
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QTemporaryDir>
+#include <QRegularExpression>
 #include <QTest>
 #include <QTextStream>
 #include <QTimer>
@@ -153,7 +154,7 @@ private:
         QCOMPARE(fixture.process.exitCode(), 0);
     }
 private slots:
-    void init() { QTest::failOnWarning(); }
+    void init() { QTest::failOnWarning(QRegularExpression(QStringLiteral(".*"))); }
 
     void nativeBackendSelection_data()
     {

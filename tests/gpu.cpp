@@ -15,6 +15,7 @@
 #include <QProcess>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QRegularExpression>
 #include <QTest>
 #include <QThread>
 #include <atomic>
@@ -46,7 +47,7 @@ class GpuTest final:public QObject {
     Q_OBJECT
 private slots:
     void initTestCase(){qRegisterMetaType<GpuSnapshot>();}
-    void init(){QTest::failOnWarning();}
+    void init(){QTest::failOnWarning(QRegularExpression(QStringLiteral(".*")));}
     void validAndInvalidPercentages_data()
     {
         QTest::addColumn<QByteArray>("input");QTest::addColumn<bool>("valid");QTest::addColumn<double>("value");

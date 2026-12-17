@@ -29,6 +29,7 @@
 #include <QRawFont>
 #include <QSignalSpy>
 #include <QSize>
+#include <QRegularExpression>
 #include <QTest>
 #include <QUrl>
 #include <QVariant>
@@ -492,7 +493,7 @@ private:
 private slots:
     void init()
     {
-        QTest::failOnWarning();
+        QTest::failOnWarning(QRegularExpression(QStringLiteral(".*")));
     }
 
     void bundledTelemetryFontLoadsAndKeepsNumericColumnsMonospaced()

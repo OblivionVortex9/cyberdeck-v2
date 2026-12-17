@@ -6,6 +6,7 @@
 #include <QProcessEnvironment>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QRegularExpression>
 #include <QTest>
 
 namespace {
@@ -135,7 +136,7 @@ private slots:
         for (const auto &name : {"bash", "git", "gzip", "tar", "realpath", "mktemp", "sha256sum"})
             QVERIFY2(!QStandardPaths::findExecutable(name).isEmpty(), qPrintable(QString("Required archive test tool is missing: %1").arg(name)));
     }
-    void init() { QTest::failOnWarning(); }
+    void init() { QTest::failOnWarning(QRegularExpression(QStringLiteral(".*"))); }
 
     void defaultArchiveIsDeterministicAndExcludesIgnoredBuilds()
     {

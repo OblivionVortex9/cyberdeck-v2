@@ -13,6 +13,7 @@
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QRegularExpression>
 #include <QTest>
 #include <QTextStream>
 
@@ -329,7 +330,7 @@ private slots:
 
     void cleanupTestCase() { m_desktop.reset(); }
 
-    void init() { QTest::failOnWarning(); }
+    void init() { QTest::failOnWarning(QRegularExpression(QStringLiteral(".*"))); }
 
     void defaultsUseTheSuppliedAccountAndAbsoluteXdgPaths()
     {

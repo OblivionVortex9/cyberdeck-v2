@@ -18,6 +18,7 @@
 #include <QSignalSpy>
 #include <QStorageInfo>
 #include <QTemporaryDir>
+#include <QRegularExpression>
 #include <QTest>
 #include <QThread>
 #include <QTimer>
@@ -77,7 +78,7 @@ private slots:
 
     void init()
     {
-        QTest::failOnWarning();
+        QTest::failOnWarning(QRegularExpression(QStringLiteral(".*")));
     }
 
     void storageUsageSeparatesOccupiedAndUserAvailableSpace_data()

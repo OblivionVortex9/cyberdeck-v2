@@ -9,6 +9,7 @@
 #include <QProcessEnvironment>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QRegularExpression>
 #include <QTest>
 #include <QTextStream>
 
@@ -98,7 +99,7 @@ struct Fixture{
 class ScriptDispatchTest final:public QObject{
     Q_OBJECT
 private slots:
-    void init(){QTest::failOnWarning();}
+    void init(){QTest::failOnWarning(QRegularExpression(QStringLiteral(".*")));}
     void installerChoosesAnExplicitBackend_data(){
         QTest::addColumn<QString>("desktop");QTest::addColumn<QString>("session");
         QTest::addColumn<bool>("overrideSet");QTest::addColumn<QString>("overrideValue");QTest::addColumn<QString>("expected");

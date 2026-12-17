@@ -13,6 +13,7 @@
 #include <QTextStream>
 #include <QSettings>
 #include <QTemporaryDir>
+#include <QRegularExpression>
 #include <QTest>
 
 #include <functional>
@@ -157,7 +158,7 @@ class PlasmaActivationTest final : public QObject
 {
     Q_OBJECT
 private slots:
-    void init() { QTest::failOnWarning(); }
+    void init() { QTest::failOnWarning(QRegularExpression(QStringLiteral(".*"))); }
     void activationUsesIsolatedUserRootsAndStockFallback_data() {
         QTest::addColumn<QString>("suffix");
         QTest::newRow("ordinary-user") << QStringLiteral("another-account");

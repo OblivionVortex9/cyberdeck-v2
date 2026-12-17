@@ -19,6 +19,7 @@
 #include <QSaveFile>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QRegularExpression>
 #include <QTest>
 #include <QThread>
 #include <QTimer>
@@ -86,7 +87,7 @@ class SensorTest final : public QObject
     Q_OBJECT
 private slots:
     void initTestCase() { qRegisterMetaType<SensorSnapshot>(); QLocale::setDefault(QLocale::c()); }
-    void init() { QTest::failOnWarning(); }
+    void init() { QTest::failOnWarning(QRegularExpression(QStringLiteral(".*"))); }
 
     void discoveryHandlesUnitsZeroNegativeAndIndependentFaults()
     {

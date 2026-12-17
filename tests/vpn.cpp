@@ -9,6 +9,7 @@
 #include <QJsonObject>
 #include <QPersistentModelIndex>
 #include <QSignalSpy>
+#include <QRegularExpression>
 #include <QTest>
 #include <QTextStream>
 #include <QTimer>
@@ -33,7 +34,7 @@ class VpnTest final : public QObject {
     Q_OBJECT
 private slots:
     void initTestCase() { qRegisterMetaType<VpnSnapshot>(); }
-    void init() { QTest::failOnWarning(); }
+    void init() { QTest::failOnWarning(QRegularExpression(QStringLiteral(".*"))); }
     void strictBackendAndLiteralPresence()
     {
         auto result=LinuxVpnProvider::parseTailscale(sample());

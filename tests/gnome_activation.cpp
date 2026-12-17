@@ -12,6 +12,7 @@
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QRegularExpression>
 #include <QTest>
 #include <QTextStream>
 
@@ -108,7 +109,7 @@ struct Fixture {
 class GnomeActivationTest final:public QObject {
     Q_OBJECT
 private slots:
-    void init(){QTest::failOnWarning();}
+    void init(){QTest::failOnWarning(QRegularExpression(QStringLiteral(".*")));}
     void activationIsPerUserAndWaitsForActualActorReadiness_data(){
         QTest::addColumn<QString>("user");
         QTest::newRow("ordinary")<<QStringLiteral("cofounder");

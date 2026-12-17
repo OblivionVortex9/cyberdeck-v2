@@ -16,6 +16,7 @@
 #include <QSet>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QRegularExpression>
 #include <QTest>
 #include <QThread>
 
@@ -93,7 +94,7 @@ class DiskActivityTest final : public QObject
     Q_OBJECT
 private slots:
     void initTestCase() { qRegisterMetaType<DiskActivitySnapshot>(); }
-    void init() { QTest::failOnWarning(); }
+    void init() { QTest::failOnWarning(QRegularExpression(QStringLiteral(".*"))); }
 
     void diskstatsParsesBusyTimeAndFutureNumericFields()
     {

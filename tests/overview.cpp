@@ -5,6 +5,7 @@
 #include <QGuiApplication>
 #include <QPersistentModelIndex>
 #include <QSignalSpy>
+#include <QRegularExpression>
 #include <QTest>
 
 namespace {
@@ -68,7 +69,7 @@ class OverviewTest final : public QObject
 {
     Q_OBJECT
 private slots:
-    void init() { QTest::failOnWarning(); }
+    void init() { QTest::failOnWarning(QRegularExpression(QStringLiteral(".*"))); }
 
     void firstRowsCapsWithoutResetAndForwardsOriginalRoles()
     {

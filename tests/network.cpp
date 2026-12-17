@@ -5,6 +5,7 @@
 #include <QGuiApplication>
 #include <QPersistentModelIndex>
 #include <QSignalSpy>
+#include <QRegularExpression>
 #include <QTest>
 #include <QThread>
 #include <QTimer>
@@ -44,7 +45,7 @@ class NetworkTest final : public QObject {
     Q_OBJECT
 private slots:
     void initTestCase() { qRegisterMetaType<NetworkSnapshot>(); }
-    void init() { QTest::failOnWarning(); }
+    void init() { QTest::failOnWarning(QRegularExpression(QStringLiteral(".*"))); }
     void routeSelectionUsesLowestMetricAndRejectsInactiveOrMalformed() {
         const QByteArray data("Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT\n"
           "wifi0 00000000 010200C0 0003 0 0 600 00000000 0 0 0\n"
