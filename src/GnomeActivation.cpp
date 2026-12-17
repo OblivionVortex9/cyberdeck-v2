@@ -88,7 +88,8 @@ QString argument(QString value)
 {
     value.replace(QStringLiteral("%"),QStringLiteral("%%")); value.replace(QStringLiteral("\\"),QStringLiteral("\\\\"));
     value.replace(QStringLiteral("\""),QStringLiteral("\\\"")); value.replace(QStringLiteral("`"),QStringLiteral("\\`")); value.replace(QStringLiteral("$"),QStringLiteral("\\$"));
-    return (QStringLiteral("\"")+value+QStringLiteral("\"")).replace(QStringLiteral("\\"),QStringLiteral("\\\\"));
+    QString quoted=QStringLiteral("\"")+value+QStringLiteral("\"");
+    return quoted.replace(QStringLiteral("\\"),QStringLiteral("\\\\"));
 }
 QByteArray retryEntry(const Options &o)
 {
