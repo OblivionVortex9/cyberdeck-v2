@@ -74,7 +74,8 @@ Result write(const QString &path, const QByteArray &bytes, QFile::Permissions mo
     const QString error = safeFile(path); if (!error.isEmpty()) return fail(error);
     if (!QDir().mkpath(QFileInfo(path).absolutePath())) return fail(QStringLiteral("Cannot create activation directory."));
     QSaveFile file(path); file.setDirectWriteFallback(false);
-    if (!file.open(QIODevice::WriteOnly) || !file.setPermissions(mode) || file.write(bytes) != bytes.size() || !file.commit())
+    // Qt 6.4 commit() can miss buffered flush errors; check before publishing.
+    if (!file.open(QIODevice::WriteOnly) || !file.setPermissions(mode) || file.write(bytes) != bytes.size() || !file.flush() || !file.commit())
         return fail(QStringLiteral("Cannot atomically write activation file: %1").arg(path));
     return {true, {}};
 }

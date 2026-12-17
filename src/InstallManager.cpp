@@ -278,8 +278,9 @@ bool writeAtomic(const Item &item)
 {
     QSaveFile file(item.path);
     file.setDirectWriteFallback(false);
+    // Qt 6.4 commit() can miss buffered flush errors; check before publishing.
     return file.open(QIODevice::WriteOnly) && file.setPermissions(item.mode)
-        && file.write(item.data) == item.data.size() && file.commit();
+        && file.write(item.data) == item.data.size() && file.flush() && file.commit();
 }
 QStringList makeParents(const QString &filePath)
 {
