@@ -11,7 +11,7 @@ class DesktopControl final : public QObject {
 public:
     explicit DesktopControl(QObject *parent = nullptr);
     bool listen(std::function<QJsonObject()> status, QString &error);
-    static QJsonObject request(const QByteArray &command, QString &error);
+    static QJsonObject request(const QByteArray &command, QString &error, bool *unavailable = nullptr);
     static QString socketPath();
 private:
     QLocalServer m_server;

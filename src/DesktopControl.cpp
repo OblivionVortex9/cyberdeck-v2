@@ -78,11 +78,16 @@ bool DesktopControl::listen(std::function<QJsonObject()> status, QString &error)
     return true;
 }
 
-QJsonObject DesktopControl::request(const QByteArray &command, QString &error)
+QJsonObject DesktopControl::request(const QByteArray &command, QString &error, bool *unavailable)
 {
+    if (unavailable) *unavailable = false;
     QLocalSocket socket;
     socket.connectToServer(socketPath());
-    if (!socket.waitForConnected(1000)) { error = QStringLiteral("Cyberdeck v2 is not running for this user."); return {}; }
+    if (!socket.waitForConnected(1000)) {
+        if (unavailable) *unavailable = socket.error() == QLocalSocket::ConnectionRefusedError
+            || socket.error() == QLocalSocket::ServerNotFoundError;
+        error = QStringLiteral("Cyberdeck v2 is not running for this user."); return {};
+    }
     socket.write(command + '\n');
     socket.waitForBytesWritten(500);
     QByteArray response;

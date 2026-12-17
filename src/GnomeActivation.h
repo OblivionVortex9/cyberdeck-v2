@@ -38,5 +38,6 @@ QStringList knownDockIds();
 InstallManager::Result plan(const InstallManager::Options &options = {}, const Runtime &runtime = {});
 InstallManager::Result status(const InstallManager::Options &options = {}, const Runtime &runtime = {});
 InstallManager::Result activate(const InstallManager::Options &options = {}, const Runtime &runtime = {});
+InstallManager::Result activateBridgeOnly(const InstallManager::Options &options = {}, const Runtime &runtime = {});
 InstallManager::Result revert(const InstallManager::Options &options = {}, const Runtime &runtime = {});
 } // namespace GnomeActivation

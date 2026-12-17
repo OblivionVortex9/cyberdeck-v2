@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Start installed monitoring automatically in the graphical session and retain
+  login startup, with supervised renderer restart and ownership-safe removal.
+- Remove terminal-bound launch steps from the installation instructions; normal
+  setup, updates and uninstall coordinate the owned runtime automatically.
+
 ## 2.0.0-preview.1 — source preview
 
 The first public source preview includes reproducible source downloads and

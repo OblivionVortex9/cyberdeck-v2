@@ -239,7 +239,7 @@ private:
                 {QStringLiteral("permissions"), int(ownedMode(executable))}});
         }
         const QString autostart = InstallManager::launcherPath(area.options.configHome);
-        if (!writeFile(autostart, InstallManager::desktopEntry(area.options.prefix).toUtf8())
+        if (!writeFile(autostart, InstallManager::desktopEntry(area.options.prefix).replace(QStringLiteral("./desktop-monitor-manage session-start"), QStringLiteral("./desktop-monitor-v2 --session")).toUtf8())
             || !QFile::setPermissions(autostart, ownedMode(false))) return false;
         QJsonArray integration;
         if (gnome) {
@@ -280,6 +280,26 @@ private:
         return writeFile(path,QJsonDocument(manifest).toJson());
     }
 
+    bool makeSchemaFour(const CaseDirectory &area)
+    {
+        if (!makeSchemaThree(area)) return false;
+        const QString path=InstallManager::manifestPath(area.options.prefix);
+        auto manifest=QJsonDocument::fromJson(readFile(path)).object();
+        auto files=manifest.value(QStringLiteral("files")).toArray();
+        for (const auto &relative : newGnomePayloads) {
+            const QString destination=area.path(relative);
+            const QByteArray bytes=readFile(QDir(m_stage).filePath(relative));
+            if (bytes.isEmpty() || !writeFile(destination,bytes)
+                || !QFile::setPermissions(destination,ownedMode(false))) return false;
+            files.append(QJsonObject{{QStringLiteral("path"),relative},
+                {QStringLiteral("sha256"),QString::fromLatin1(sha256(destination))},
+                {QStringLiteral("permissions"),int(ownedMode(false))}});
+        }
+        manifest.insert(QStringLiteral("schemaVersion"),4);
+        manifest.insert(QStringLiteral("files"),files);
+        return writeFile(path,QJsonDocument(manifest).toJson());
+    }
+
     void verifyInstalled(const InstallManager::Options &options, const QString &source)
     {
         for (const auto &relative : expectedPayloads) {
@@ -290,6 +310,8 @@ private:
         }
         QVERIFY(QFileInfo(InstallManager::manifestPath(options.prefix)).isFile());
         QVERIFY(QFileInfo(InstallManager::launcherPath(options.configHome)).isFile());
+        QVERIFY(QFileInfo(InstallManager::servicePath(options.configHome)).isFile());
+        QCOMPARE(readFile(InstallManager::servicePath(options.configHome)), InstallManager::serviceUnit(options).toUtf8());
         for (const QString &relative : expectedPlasmaPayloads) {
             const QString path = QDir(options.dataHome).filePath(relative.mid(6));
             QVERIFY2(QFileInfo(path).isFile() && !QFileInfo(path).isSymLink(), qPrintable(path));
@@ -349,6 +371,84 @@ private slots:
         QCOMPARE(InstallManager::applicationId(), QStringLiteral("org.desktopmonitor.DesktopMonitorV2"));
     }
 
+    void schemaFourUpgradeAddsTrackedSupervisionAndReplacesOnlyOwnedAutostart()
+    {
+        CaseDirectory area; QVERIFY(area.root.isValid());
+        QVERIFY(makeSchemaFour(area));
+        QVERIFY(!QFileInfo::exists(InstallManager::servicePath(area.options.configHome)));
+        QVERIFY(readFile(InstallManager::launcherPath(area.options.configHome)).contains("./desktop-monitor-v2 --session"));
+        bool paused=false; int observedSchema=-1;
+        const auto upgraded=InstallManager::install(m_stage,area.options,[&] {
+            paused=true;
+            observedSchema=QJsonDocument::fromJson(readFile(InstallManager::manifestPath(area.options.prefix))).object()
+                               .value(QStringLiteral("schemaVersion")).toInt();
+            return InstallManager::Result{true,{}};
+        });
+        QVERIFY2(upgraded.ok,qPrintable(upgraded.message)); QVERIFY(paused); QCOMPARE(observedSchema,4);
+        const auto manifest=QJsonDocument::fromJson(readFile(InstallManager::manifestPath(area.options.prefix))).object();
+        QCOMPARE(manifest.value(QStringLiteral("schemaVersion")).toInt(),5);
+        const auto service=manifest.value(QStringLiteral("service")).toObject();
+        QCOMPARE(service.value(QStringLiteral("path")).toString(),InstallManager::servicePath(area.options.configHome));
+        QCOMPARE(service.value(QStringLiteral("sha256")).toString().toLatin1(),sha256(InstallManager::servicePath(area.options.configHome)));
+        QVERIFY(readFile(InstallManager::launcherPath(area.options.configHome)).contains("./desktop-monitor-manage session-start"));
+        InstallManager::Options verified; bool owned=false;
+        QVERIFY(InstallManager::verifyRuntimeInstallation(area.options,&verified,&owned).ok); QVERIFY(owned);
+        QVERIFY(InstallManager::uninstall(area.options).ok);
+        QVERIFY(!QFileInfo::exists(InstallManager::servicePath(area.options.configHome)));
+    }
+
+    void foreignOrModifiedServiceRefusesBeforeRuntimePause()
+    {
+        CaseDirectory area; QVERIFY(area.root.isValid());
+        const QString service=InstallManager::servicePath(area.options.configHome);
+        QVERIFY(writeFile(service,"foreign service\n"));
+        bool paused=false;
+        auto result=InstallManager::install(m_stage,area.options,[&] {paused=true;return InstallManager::Result{true,{}};});
+        QVERIFY(!result.ok); QVERIFY(!paused); QCOMPARE(readFile(service),QByteArray("foreign service\n"));
+        QVERIFY(QFile::remove(service)); QVERIFY(InstallManager::install(m_stage,area.options).ok);
+        const auto owned=readFile(service); QVERIFY(writeFile(service,"modified owned service\n"));
+        result=InstallManager::install(m_stage,area.options,[&] {paused=true;return InstallManager::Result{true,{}};});
+        QVERIFY(!result.ok); QVERIFY(!paused);
+        QVERIFY(!InstallManager::uninstall(area.options).ok);
+        QCOMPARE(readFile(service),QByteArray("modified owned service\n"));
+        QVERIFY(writeFile(service,owned)); QVERIFY(InstallManager::uninstall(area.options).ok);
+    }
+
+    void refusedRuntimePauseDoesNotPublishOrReplaceFiles()
+    {
+        CaseDirectory area; QVERIFY(area.root.isValid());
+        QVERIFY(InstallManager::install(m_stage,area.options).ok);
+        const auto manifest=readFile(InstallManager::manifestPath(area.options.prefix));
+        const auto renderer=sha256(area.path(QStringLiteral("bin/desktop-monitor-v2")));
+        int calls=0;
+        const auto result=InstallManager::install(m_stage,area.options,[&] {
+            ++calls; return InstallManager::Result{false,QStringLiteral("Owned runtime could not be paused")};
+        });
+        QVERIFY(!result.ok); QCOMPARE(calls,1);
+        QCOMPARE(readFile(InstallManager::manifestPath(area.options.prefix)),manifest);
+        QCOMPARE(sha256(area.path(QStringLiteral("bin/desktop-monitor-v2"))),renderer);
+        QVERIFY(InstallManager::uninstall(area.options).ok);
+    }
+
+    void sessionUnitKeepsPortableNativePathsAndRestartsCleanAndCrashExits()
+    {
+        CaseDirectory area; QVERIFY(area.root.isValid());
+        area.options.prefix=QDir(area.root.path()).filePath(QStringLiteral("prefix space% dollar$"));
+        area.options.configHome=QDir(area.root.path()).filePath(QStringLiteral("config% dollar$"));
+        const auto result=InstallManager::install(m_stage,area.options);
+        QVERIFY2(result.ok,qPrintable(result.message));
+        const auto unit=readFile(InstallManager::servicePath(area.options.configHome));
+        QVERIFY(unit.contains("Restart=always\n")); QVERIFY(unit.contains("RestartSec=3\n"));
+        QVERIFY(unit.contains("StartLimitIntervalSec=0\n"));
+        QVERIFY(unit.contains("PartOf=graphical-session.target\n"));
+        QVERIFY(unit.contains("After=graphical-session-pre.target\n"));
+        QVERIFY(unit.contains("StandardInput=null\n"));
+        QVERIFY(unit.contains("prefix space%% dollar$$"));
+        QVERIFY(unit.contains("Environment=\"XDG_CONFIG_HOME="));
+        QVERIFY(!unit.contains("WantedBy=")); QVERIFY(!unit.contains("User="));
+        QVERIFY(InstallManager::uninstall(area.options).ok);
+    }
+
     void installedFilesManifestAndAutostartMatchActualBuild()
     {
         CaseDirectory area; QVERIFY(area.root.isValid());
@@ -356,7 +456,7 @@ private slots:
         QVERIFY2(result.ok, qPrintable(result.message));
         verifyInstalled(area.options, m_stage);
         const auto manifest = QJsonDocument::fromJson(readFile(InstallManager::manifestPath(area.options.prefix))).object();
-        QCOMPARE(manifest.value(QStringLiteral("schemaVersion")).toInt(), 4);
+        QCOMPARE(manifest.value(QStringLiteral("schemaVersion")).toInt(), 5);
         QCOMPARE(manifest.value(QStringLiteral("appId")).toString(), InstallManager::applicationId());
         QCOMPARE(manifest.value(QStringLiteral("prefix")).toString(), area.options.prefix);
         QCOMPARE(manifest.value(QStringLiteral("dataHome")).toString(), area.options.dataHome);
@@ -380,7 +480,7 @@ private slots:
         QVERIFY(desktop.contains("Type=Application\n"));
         QVERIFY(desktop.contains("Terminal=false\n"));
         QVERIFY(desktop.contains("NoDisplay=true\n"));
-        QVERIFY(desktop.contains("./desktop-monitor-v2 --session\n"));
+        QVERIFY(desktop.contains("./desktop-monitor-manage session-start\n"));
         QVERIFY(!desktop.contains("sh -c"));
         QVERIFY(!desktop.contains("X-GNOME-Autostart"));
     }
@@ -401,7 +501,7 @@ private slots:
         QVERIFY(!QFileInfo::exists(area.path(legacyPayloads().last())));
         QVERIFY(!QFileInfo::exists(InstallManager::legacyLauncherPath(area.options.dataHome)));
         QCOMPARE(QJsonDocument::fromJson(readFile(InstallManager::manifestPath(area.options.prefix))).object()
-                     .value(QStringLiteral("schemaVersion")).toInt(), 4);
+                     .value(QStringLiteral("schemaVersion")).toInt(), 5);
         QVERIFY(InstallManager::uninstall(area.options).ok);
         for (const QString &path : {v1Config, v1Unit, v1Menu}) QCOMPARE(readFile(path), QByteArray("version one unchanged\n"));
         QCOMPARE(readFile(note), QByteArray("user file\n"));
@@ -412,7 +512,7 @@ private slots:
         CaseDirectory area; QVERIFY(area.root.isValid());
         QVERIFY(makeLegacy(area));
         const auto removed = run(area.path(QStringLiteral("bin/desktop-monitor-manage")),
-            {QStringLiteral("uninstall"), QStringLiteral("--data-home"), area.options.dataHome,
+            {QStringLiteral("uninstall"), QStringLiteral("--files-only"), QStringLiteral("--data-home"), area.options.dataHome,
              QStringLiteral("--config-home"), area.options.configHome}, isolatedEnvironment(area.root.path(), area.options.dataHome));
         QVERIFY2(removed.started && removed.finished && removed.code == 0, removed.output.constData());
         QVERIFY(!QFileInfo::exists(InstallManager::manifestPath(area.options.prefix)));
@@ -436,7 +536,7 @@ private slots:
         const auto migrated = InstallManager::install(m_stage, area.options);
         QVERIFY2(migrated.ok, qPrintable(migrated.message)); verifyInstalled(area.options, m_stage);
         const auto manifest = QJsonDocument::fromJson(readFile(InstallManager::manifestPath(area.options.prefix))).object();
-        QCOMPARE(manifest.value(QStringLiteral("schemaVersion")).toInt(), 4);
+        QCOMPARE(manifest.value(QStringLiteral("schemaVersion")).toInt(), 5);
         QCOMPARE(manifest.value(QStringLiteral("plasmaIntegration")).toArray().size(), expectedPlasmaPayloads.size());
         QCOMPARE(manifest.value(QStringLiteral("gnomeIntegration")).toArray().size(), gnome ? 6 : 0);
         QVERIFY(InstallManager::uninstall(area.options).ok);
@@ -449,7 +549,7 @@ private slots:
     {
         CaseDirectory area; QVERIFY(area.root.isValid()); QVERIFY(makeSchemaTwo(area));
         const auto removed = run(area.path(QStringLiteral("bin/desktop-monitor-manage")),
-            {QStringLiteral("uninstall"), QStringLiteral("--data-home"), area.options.dataHome,
+            {QStringLiteral("uninstall"), QStringLiteral("--files-only"), QStringLiteral("--data-home"), area.options.dataHome,
              QStringLiteral("--config-home"), area.options.configHome}, isolatedEnvironment(area.root.path(), area.options.dataHome));
         QVERIFY2(removed.started && removed.finished && removed.code == 0, removed.output.constData());
         QVERIFY(!QFileInfo::exists(InstallManager::manifestPath(area.options.prefix)));
@@ -520,7 +620,7 @@ private slots:
         const auto upgraded=InstallManager::install(m_stage,area.options); QVERIFY2(upgraded.ok,qPrintable(upgraded.message));
         verifyInstalled(area.options,m_stage);
         const auto manifest=QJsonDocument::fromJson(readFile(InstallManager::manifestPath(area.options.prefix))).object();
-        QCOMPARE(manifest.value(QStringLiteral("schemaVersion")).toInt(),4);
+        QCOMPARE(manifest.value(QStringLiteral("schemaVersion")).toInt(),5);
         QCOMPARE(manifest.value(QStringLiteral("files")).toArray().size(),24);
         QCOMPARE(manifest.value(QStringLiteral("gnomeIntegration")).toArray().size(),gnome ? 6 : 0);
         for (const auto &relative : expectedPlasmaPayloads) QCOMPARE(sha256(QDir(area.options.dataHome).filePath(relative.mid(6))),plasmaBefore.value(relative));
@@ -535,7 +635,7 @@ private slots:
     void currentInstalledManagerCanUninstallSchemaThreeWithoutSource()
     {
         QFETCH(bool,gnome); CaseDirectory area; QVERIFY(area.root.isValid()); QVERIFY(makeSchemaThree(area,gnome));
-        const auto removed=run(area.path(QStringLiteral("bin/desktop-monitor-manage")),{QStringLiteral("uninstall"),QStringLiteral("--data-home"),area.options.dataHome,
+        const auto removed=run(area.path(QStringLiteral("bin/desktop-monitor-manage")),{QStringLiteral("uninstall"), QStringLiteral("--files-only"),QStringLiteral("--data-home"),area.options.dataHome,
             QStringLiteral("--config-home"),area.options.configHome},isolatedEnvironment(area.root.path(),area.options.dataHome));
         QVERIFY2(removed.started && removed.finished && removed.code==0,removed.output.constData());
         QVERIFY(!QFileInfo::exists(InstallManager::manifestPath(area.options.prefix)));
@@ -1137,7 +1237,8 @@ private slots:
         area.options.configHome = QDir(area.root.path()).filePath(QStringLiteral("session config Ω %="));
         const QString source = QDir(area.root.path()).filePath(QStringLiteral("launcher-fixture-stage"));
         QVERIFY(copyTree(m_stage, source));
-        const QString fixture = QDir(source).filePath(expectedPayloads.first());
+        const QString launcherPayload = QStringLiteral("bin/desktop-monitor-manage");
+        const QString fixture = QDir(source).filePath(launcherPayload);
         QVERIFY(QFile::remove(fixture));
         QVERIFY(QFile::copy(QCoreApplication::applicationFilePath(), fixture));
         QVERIFY(QFile::setPermissions(fixture, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
@@ -1152,9 +1253,9 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(marker), 5000);
         const auto observed = QJsonDocument::fromJson(readFile(marker)).object();
         QCOMPARE(observed.value(QStringLiteral("cwd")).toString(), QDir(area.options.prefix).filePath(QStringLiteral("bin")));
-        QCOMPARE(observed.value(QStringLiteral("program")).toString(), area.path(expectedPayloads.first()));
+        QCOMPARE(observed.value(QStringLiteral("program")).toString(), area.path(launcherPayload));
         QCOMPARE(observed.value(QStringLiteral("argc")).toInt(), 2);
-        QCOMPARE(observed.value(QStringLiteral("argument")).toString(), QStringLiteral("--session"));
+        QCOMPARE(observed.value(QStringLiteral("argument")).toString(), QStringLiteral("session-start"));
         QVERIFY(InstallManager::uninstall(area.options).ok);
     }
 
@@ -1181,11 +1282,11 @@ private slots:
         // A changed XDG preference must not redirect uninstall to a different
         // menu directory. Supply the original override to finish removal.
         environment.insert(QStringLiteral("XDG_DATA_HOME"), QDir(area.root.path()).filePath(QStringLiteral("changed-data-home")));
-        const auto drifted = run(installedManager, {QStringLiteral("uninstall")}, environment);
+        const auto drifted = run(installedManager, {QStringLiteral("uninstall"), QStringLiteral("--files-only")}, environment);
         QVERIFY2(drifted.started && drifted.finished && drifted.status == QProcess::NormalExit
             && drifted.code != 0, drifted.output.constData());
         verifyInstalled(area.options, m_stage);
-        const auto removed = run(installedManager, {QStringLiteral("uninstall"), QStringLiteral("--data-home"), area.options.dataHome,
+        const auto removed = run(installedManager, {QStringLiteral("uninstall"), QStringLiteral("--files-only"), QStringLiteral("--data-home"), area.options.dataHome,
             QStringLiteral("--config-home"), area.options.configHome}, environment);
         QVERIFY2(removed.started && removed.finished && removed.code == 0, removed.output.constData());
         QVERIFY(!QFileInfo::exists(InstallManager::manifestPath(area.options.prefix)));
@@ -1260,7 +1361,7 @@ int main(int argc, char *argv[])
         return 0;
     }
     if (qEnvironmentVariable("DM_INSTALL_TEST_MARKER") == QStringLiteral("1")
-        && QFileInfo(QCoreApplication::applicationFilePath()).fileName() == QStringLiteral("desktop-monitor-v2")) {
+        && QFileInfo(QCoreApplication::applicationFilePath()).fileName() == QStringLiteral("desktop-monitor-manage")) {
         const QString resultPath = qEnvironmentVariable("DM_INSTALL_TEST_RESULT");
         if (!QDir::isAbsolutePath(resultPath)) return 91;
         QJsonObject result{{QStringLiteral("cwd"), QDir::currentPath()},

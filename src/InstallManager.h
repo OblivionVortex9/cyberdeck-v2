@@ -2,6 +2,7 @@
 
 #include <QString>
 #include <QStringList>
+#include <functional>
 
 namespace InstallManager {
 
@@ -34,8 +35,14 @@ QString gnomeExtensionPath(const QString &dataHome);
 QString plasmaThemePath(const QString &dataHome);
 QString plasmaPanelTemplatePath(const QString &dataHome);
 QString desktopEntry(const QString &prefix);
-Result install(const QString &stagedTree, const Options &options = {});
+QString serviceName();
+QString servicePath(const QString &configHome);
+QString serviceUnit(const Options &options);
+Result install(const QString &stagedTree, const Options &options = {},
+               const std::function<Result()> &beforeWrite = {});
 Result uninstall(const Options &options = {});
+Result verifyRuntimeInstallation(const Options &options, Options *resolvedOptions,
+                                 bool *ownedService = nullptr);
 // Read-only verification shared by the opt-in desktop activation helper.
 Result verifyInstallation(const Options &options, Options *resolvedOptions);
 Result verifyGnomeInstallation(const Options &options, Options *resolvedOptions);

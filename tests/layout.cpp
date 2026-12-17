@@ -511,7 +511,10 @@ private slots:
                  "Verify the fonts used by the actual numeric metric delegates.");
         for (auto *value : values) {
             const QFont requested = qvariant_cast<QFont>(value->property("font"));
-            QCOMPARE(QFontInfo(requested).family(), family);
+            // Qt may qualify QFontInfo's display family with a foundry when
+            // the same family is installed system-wide. Verify the request
+            // here and the actual raw font/glyph metrics below.
+            QCOMPARE(requested.families(), QStringList{family});
             const QRawFont actual = QRawFont::fromFont(requested);
             QVERIFY(actual.isValid());
             QCOMPARE(actual.familyName(), family);

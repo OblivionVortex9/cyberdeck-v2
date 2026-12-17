@@ -37,6 +37,7 @@ function Child(){this.signals=[];this.success=true;}
 Child.prototype.wait_async=function(cancel,callback){this.callback=callback;};
 Child.prototype.wait_finish=function(){};
 Child.prototype.get_successful=function(){return this.success;};
+Child.prototype.get_identifier=function(){return '4242';};
 Child.prototype.send_signal=function(signal){this.signals.push(signal);};
 function Client(){this.child=new Child();fixture.child=this.child;}
 Client.prototype.owns_window=function(window){return window.owned;};
@@ -46,7 +47,7 @@ function prepare(legacy){
         Client.new=function(context,launcher){fixture.launcher=launcher;return new Client();};
         delete Client.new_subprocess;
         delete Client.prototype.get_subprocess;
-        Client.prototype.spawnv=function(display,argv){fixture.argv=argv;++fixture.spawnCount;return this.child;};
+        Client.prototype.spawnv=function(display,argv){if(fixture.spawnThrows)throw new Error('Transient spawn failure');fixture.argv=argv;++fixture.spawnCount;return this.child;};
         Client.prototype.make_desktop=function(window){window.type=2;window.skip=true;};
         Client.prototype.hide_from_window_list=function(window){window.skip=true;};
         delete FakeWindow.prototype.set_type;
@@ -56,7 +57,7 @@ function prepare(legacy){
         delete Client.prototype.spawnv;
         delete Client.prototype.make_desktop;
         delete Client.prototype.hide_from_window_list;
-        Client.new_subprocess=function(context,launcher,argv){fixture.launcher=launcher;fixture.argv=argv;++fixture.spawnCount;return new Client();};
+        Client.new_subprocess=function(context,launcher,argv){if(fixture.spawnThrows)throw new Error('Transient spawn failure');fixture.launcher=launcher;fixture.argv=argv;++fixture.spawnCount;return new Client();};
         Client.prototype.get_subprocess=function(){return this.child;};
         FakeWindow.prototype.set_type=function(type){this.type=type;this.skip=type===2;};
         FakeWindow.prototype.hide_from_window_list=function(){this.skip=true;};
@@ -171,7 +172,7 @@ private slots:
     void shellShutdownStopsOnlyTheOwnedChildWithoutWindowOperations()
     {
         QFETCH(bool,uiGroupFirst);QJSEngine engine;initialise(engine,true);
-        QVERIFY(check(engine,"bridge.Start();var own=new FakeWindow(true,'org.desktopmonitor.DesktopMonitorV2'),foreign=new FakeWindow(false,'org.desktopmonitor.DesktopMonitorV2');bridge._consider(own);bridge._consider(foreign);var process=fixture.child,moves=own.moves.length;bridge._queuePlacement();var stale=fixture.sources[bridge._placementId].callback,initial=fixture.sources[bridge._initialId].callback;true"));
+        QVERIFY(check(engine,"var initial=fixture.sources[bridge._initialId].callback;bridge.Start();var own=new FakeWindow(true,'org.desktopmonitor.DesktopMonitorV2'),foreign=new FakeWindow(false,'org.desktopmonitor.DesktopMonitorV2');bridge._consider(own);bridge._consider(foreign);var process=fixture.child,moves=own.moves.length;bridge._queuePlacement();var stale=fixture.sources[bridge._placementId].callback;true"));
         QVERIFY(check(engine,uiGroupFirst?"Main.layoutManager.uiGroup.emit('destroy');true":"global.emit('shutdown');true"));
         QVERIFY(check(engine,"stale();initial();global.emit('shutdown');bridge.disable();bridge.enable();!bridge._enabled&&bridge._process===null&&fixture.spawnCount===1&&process.signals.length===1&&process.signals[0]===15&&own.deleted===0&&foreign.deleted===0&&own.moves.length===moves&&!fixture.owned&&!fixture.exported&&Object.keys(fixture.sources).length===0&&Object.keys(global.handlers).length===0&&Object.keys(Main.layoutManager.uiGroup.handlers).length===0"));
     }
@@ -179,7 +180,7 @@ private slots:
     {
         QJSEngine engine;
         initialise(engine, true);
-        QVERIFY(check(engine, "delete Client.prototype.make_desktop; !bridge.Start() && fixture.spawnCount===0 && JSON.parse(bridge.GetStatus()).state==='error'"));
+        QVERIFY(check(engine, "delete Client.prototype.make_desktop; !bridge.Start() && fixture.spawnCount===0 && JSON.parse(bridge.GetStatus()).state==='error' && !JSON.parse(bridge.GetStatus()).wanted && !JSON.parse(bridge.GetStatus()).restartPending"));
         QVERIFY(check(engine, "bridge.disable(); Object.keys(fixture.sources).length===0"));
     }
     void invalidConfigurationNeverSpawns()
@@ -205,6 +206,107 @@ private slots:
         QVERIFY(check(engine, "bridge.Start(); runSource(bridge._startupId); JSON.parse(bridge.GetStatus()).state==='error' && fixture.spawnCount===1"));
         QVERIFY(check(engine, "runSource(bridge._stopId); fixture.child.signals.length===1 && fixture.child.signals[0]===15"));
         QVERIFY(check(engine, "bridge.disable(); Object.keys(fixture.sources).length===0"));
+    }
+    void unexpectedChildExitRestarts_data()
+    {
+        QTest::addColumn<bool>("legacy");QTest::addColumn<bool>("successful");
+        QTest::newRow("46-48-clean")<<true<<true;QTest::newRow("46-48-crash")<<true<<false;
+        QTest::newRow("49-50-clean")<<false<<true;QTest::newRow("49-50-crash")<<false<<false;
+    }
+    void unexpectedChildExitRestarts()
+    {
+        QFETCH(bool,legacy);QFETCH(bool,successful);QJSEngine engine;initialise(engine,legacy);
+        engine.globalObject().setProperty("exitSuccessful",successful);
+        QVERIFY(check(engine,"bridge.Start();var own=new FakeWindow(true,'org.desktopmonitor.DesktopMonitorV2');bridge._consider(own);var old=fixture.child;old.success=exitSuccessful;old.callback(old,{});var status=JSON.parse(bridge.GetStatus());status.wanted&&!status.childRunning&&status.restartPending&&status.restartAttempt===1&&status.restartDelayMs===1000&&status.state==='restarting'&&fixture.spawnCount===1&&bridge._stableId===0"));
+        QVERIFY(check(engine,"runSource(bridge._restartId);fixture.spawnCount===2&&bridge._process!==old&&!JSON.parse(bridge.GetStatus()).restartPending"));
+        QVERIFY(check(engine,"var current=bridge._process;old.callback(old,{});bridge._process===current&&fixture.spawnCount===2"));
+        QVERIFY(check(engine,"var status=JSON.parse(bridge.GetStatus());status.executable==='/test/portable prefix/bin/desktop-monitor-v2'&&status.pid===4242&&status.childRunning"));
+        QVERIFY(check(engine,"bridge.disable();Object.keys(fixture.sources).length===0"));
+    }
+    void retriesBackOffAndResetOnlyAfterStableRunning_data()
+    {
+        QTest::addColumn<bool>("legacy");QTest::newRow("46-48")<<true;QTest::newRow("49-50")<<false;
+    }
+    void retriesBackOffAndResetOnlyAfterStableRunning()
+    {
+        QFETCH(bool,legacy);QJSEngine engine;initialise(engine,legacy);
+        QVERIFY(check(engine,"bridge.Start();var delays=[1000,2000,4000,8000,16000,30000,30000],bounded=true;for(var i=0;i<delays.length;++i){var child=fixture.child;child.success=false;child.callback(child,{});bounded=bounded&&fixture.sources[bridge._restartId].delay===delays[i];runSource(bridge._restartId);}bounded&&fixture.spawnCount===8&&bridge._restartAttempt===7"));
+        QVERIFY(check(engine,"var own=new FakeWindow(true,'org.desktopmonitor.DesktopMonitorV2');bridge._consider(own);bridge._restartAttempt===7&&fixture.sources[bridge._stableId].delay===30000"));
+        QVERIFY(check(engine,"runSource(bridge._stableId);bridge._restartAttempt===0"));
+        QVERIFY(check(engine,"var child=fixture.child;child.callback(child,{});JSON.parse(bridge.GetStatus()).restartDelayMs===1000"));
+        QVERIFY(check(engine,"bridge.disable();Object.keys(fixture.sources).length===0"));
+    }
+    void stopCancelsInitialAndPendingRestartsWithoutResurrection()
+    {
+        QJSEngine engine;initialise(engine,true);
+        QVERIFY(check(engine,"var initial=fixture.sources[bridge._initialId].callback;bridge.Stop();initial();fixture.spawnCount===0&&!JSON.parse(bridge.GetStatus()).wanted&&Object.keys(fixture.sources).length===0"));
+        QVERIFY(check(engine,"bridge.Start();var child=fixture.child;child.callback(child,{});var retry=fixture.sources[bridge._restartId].callback;bridge.Stop();retry();child.callback(child,{});fixture.spawnCount===1&&!JSON.parse(bridge.GetStatus()).wanted&&!JSON.parse(bridge.GetStatus()).restartPending&&!JSON.parse(bridge.GetStatus()).childRunning&&JSON.parse(bridge.GetStatus()).state==='stopped'&&Object.keys(fixture.sources).length===0"));
+        QVERIFY(check(engine,"bridge.disable();Object.keys(fixture.sources).length===0"));
+    }
+    void administrativeStopWaitsForTheChildAndNeverRestarts()
+    {
+        QJSEngine engine;initialise(engine,false);
+        QVERIFY(check(engine,"bridge.Start();var child=fixture.child;bridge.Stop();var status=JSON.parse(bridge.GetStatus());!status.wanted&&status.childRunning&&!status.restartPending"));
+        QVERIFY(check(engine,"runSource(bridge._stopId);child.signals.length===1&&child.signals[0]===15"));
+        QVERIFY(check(engine,"child.success=false;child.callback(child,{});!JSON.parse(bridge.GetStatus()).childRunning&&!JSON.parse(bridge.GetStatus()).restartPending&&JSON.parse(bridge.GetStatus()).pid===null&&Object.keys(fixture.sources).length===0"));
+        QVERIFY(check(engine,"bridge.disable();Object.keys(fixture.sources).length===0"));
+    }
+    void explicitStartSupersedesAQueuedRetry()
+    {
+        QJSEngine engine;initialise(engine,true);
+        QVERIFY(check(engine,"bridge.Start();var child=fixture.child;child.callback(child,{});var stale=fixture.sources[bridge._restartId].callback;bridge.Start();var current=fixture.child;stale();fixture.spawnCount===2&&bridge._process===current&&!JSON.parse(bridge.GetStatus()).restartPending"));
+        QVERIFY(check(engine,"bridge.disable();Object.keys(fixture.sources).length===0"));
+    }
+    void lifecycleCancellationIgnoresPendingCallbacks_data()
+    {
+        QTest::addColumn<QString>("operation");QTest::newRow("disable")<<QString("bridge.disable()");
+        QTest::newRow("shutdown")<<QString("global.emit('shutdown')");
+        QTest::newRow("ui-group")<<QString("Main.layoutManager.uiGroup.emit('destroy')");
+    }
+    void lifecycleCancellationIgnoresPendingCallbacks()
+    {
+        QFETCH(QString,operation);QJSEngine engine;initialise(engine,true);
+        QVERIFY(check(engine,"bridge.Start();var child=fixture.child;child.callback(child,{});var stale=fixture.sources[bridge._restartId].callback;true"));
+        QVERIFY(check(engine,operation+";stale();child.callback(child,{});fixture.spawnCount===1&&!bridge._enabled&&!JSON.parse(bridge.GetStatus()).wanted&&!JSON.parse(bridge.GetStatus()).restartPending&&Object.keys(fixture.sources).length===0"));
+    }
+    void temporaryRebasePreservesSupervisionIntent()
+    {
+        QJSEngine engine;initialise(engine,true);
+        QVERIFY(check(engine,"bridge.Start();var child=fixture.child;child.callback(child,{});var retry=bridge._restartId;fixture.selfExtension={enabled:true,state:1};bridge.disable();bridge.enable();bridge._enabled&&bridge._wanted&&bridge._restartId===retry"));
+        QVERIFY(check(engine,"runSource(retry);fixture.spawnCount===2&&bridge._process!==child"));
+        QVERIFY(check(engine,"fixture.selfExtension={enabled:false,state:3};bridge.disable();Object.keys(fixture.sources).length===0"));
+    }
+    void transientSpawnFailuresUseBoundedRetry_data()
+    {
+        QTest::addColumn<bool>("legacy");QTest::newRow("46-48")<<true;QTest::newRow("49-50")<<false;
+    }
+    void transientSpawnFailuresUseBoundedRetry()
+    {
+        QFETCH(bool,legacy);QJSEngine engine;initialise(engine,legacy);
+        QVERIFY(check(engine,"fixture.spawnThrows=true;!bridge.Start()&&fixture.spawnCount===0&&JSON.parse(bridge.GetStatus()).wanted&&JSON.parse(bridge.GetStatus()).restartDelayMs===1000"));
+        QVERIFY(check(engine,"runSource(bridge._restartId);fixture.spawnCount===0&&JSON.parse(bridge.GetStatus()).restartDelayMs===2000"));
+        QVERIFY(check(engine,"fixture.spawnThrows=false;runSource(bridge._restartId);fixture.spawnCount===1&&JSON.parse(bridge.GetStatus()).childRunning"));
+        QVERIFY(check(engine,"bridge.disable();Object.keys(fixture.sources).length===0"));
+    }
+    void startupTimeoutRetriesAfterTheOwnedChildExits()
+    {
+        QJSEngine engine;initialise(engine,true);
+        QVERIFY(check(engine,"bridge.Start();var child=fixture.child;runSource(bridge._startupId);bridge._wanted&&JSON.parse(bridge.GetStatus()).childRunning&&!JSON.parse(bridge.GetStatus()).restartPending"));
+        QVERIFY(check(engine,"runSource(bridge._stopId);child.callback(child,{});JSON.parse(bridge.GetStatus()).restartDelayMs===1000&&JSON.parse(bridge.GetStatus()).error.indexOf('five seconds')!==-1"));
+        QVERIFY(check(engine,"runSource(bridge._restartId);fixture.spawnCount===2"));
+        QVERIFY(check(engine,"bridge.disable();Object.keys(fixture.sources).length===0"));
+    }
+    void staleStabilityCallbackCannotResetANewerRetry()
+    {
+        QJSEngine engine;initialise(engine,true);
+        QVERIFY(check(engine,"bridge.Start();var own=new FakeWindow(true,'org.desktopmonitor.DesktopMonitorV2');bridge._consider(own);var stable=fixture.sources[bridge._stableId].callback,child=fixture.child;child.callback(child,{});stable();bridge._restartAttempt===1&&JSON.parse(bridge.GetStatus()).restartDelayMs===1000"));
+        QVERIFY(check(engine,"bridge.disable();Object.keys(fixture.sources).length===0"));
+    }
+    void losingControlNameCancelsSupervision()
+    {
+        QJSEngine engine;initialise(engine,true);
+        QVERIFY(check(engine,"bridge.Start();var child=fixture.child;child.callback(child,{});var stale=fixture.sources[bridge._restartId].callback;fixture.nameLost();stale();!JSON.parse(bridge.GetStatus()).wanted&&!JSON.parse(bridge.GetStatus()).restartPending&&fixture.spawnCount===1"));
+        QVERIFY(check(engine,"bridge.disable();Object.keys(fixture.sources).length===0"));
     }
     void lostControlNameCannotAutostart()
     {

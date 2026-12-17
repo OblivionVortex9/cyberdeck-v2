@@ -4,7 +4,7 @@ set -euo pipefail
 usage() {
     cat <<'USAGE'
 Usage: scripts/uninstall.sh [--prefix ABSOLUTE_DIRECTORY] [--data-home ABSOLUTE_DIRECTORY]
-                            [--config-home ABSOLUTE_DIRECTORY]
+                            [--config-home ABSOLUTE_DIRECTORY] [--files-only]
 
 Run the installed manager to remove the current user's owned HUD files and
 session integration. An owned v2 taskbar activation is restored first. Use the
@@ -18,6 +18,7 @@ fail() { printf '%s\n' "$*" >&2; exit 1; }
 
 prefix=""
 manager_args=()
+files_only=0
 while (($#)); do
     case "$1" in
         --prefix|--data-home|--config-home)
@@ -27,6 +28,7 @@ while (($#)); do
             manager_args+=("$1" "$2")
             shift 2
             ;;
+        --files-only) files_only=1; shift ;;
         -h|--help) usage; exit 0 ;;
         *) fail "Unknown argument: $1. Run scripts/uninstall.sh --help." ;;
     esac
@@ -44,6 +46,16 @@ manager="$prefix/bin/desktop-monitor-manage"
 # uninstall path working; current managers perform a no-op when no activation
 # receipt exists, including on GNOME and headless sessions.
 manager_help="$("$manager" --help)"
+if [[ "$manager_help" == *session-start* ]]; then
+    if ((files_only)); then
+        exec "$manager" uninstall "${manager_args[@]}" --files-only
+    fi
+    # Stop supervision before restoring taskbar settings or deleting payloads.
+    exec "$manager" uninstall "${manager_args[@]}"
+fi
+if ((files_only)); then
+    exec "$manager" uninstall "${manager_args[@]}"
+fi
 if [[ "$manager_help" == *revert-taskbar* ]]; then
     "$manager" revert-taskbar "${manager_args[@]}"
 else

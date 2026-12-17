@@ -4,9 +4,9 @@ A native Linux desktop UI built with **C++17 and Qt Quick/QML**. Hologram
 panels show live hardware, network and session information behind ordinary
 application windows, with matching KDE Plasma and GNOME taskbar integrations.
 
-**Source preview:** [download v2.0.0-preview.1](https://github.com/OblivionVortex9/cyberdeck-v2/releases/tag/v2.0.0-preview.1)
-or clone this repository. Review the compatibility table before installing;
-this preview does not certify every Linux desktop configuration.
+**Install the current source:** clone this repository and follow the steps
+below. The historical [v2.0.0-preview.1 source archive](https://github.com/OblivionVortex9/cyberdeck-v2/releases/tag/v2.0.0-preview.1)
+predates managed startup. Review the compatibility table before installing.
 
 **Source distribution:** the project owner confirmed generation of the bundled
 wallpaper in their own ChatGPT account and approved its inclusion and
@@ -97,22 +97,23 @@ step. Custom roots and updates are covered in [the installation guide](docs/INST
 On KDE, taskbar activation briefly restarts Plasma while preserving applications
 and the existing panel layout. On GNOME, newly installed extension code may
 require a logout/login; the saved retry launcher completes activation then.
-Use `./scripts/install.sh --no-taskbar` for file-only installation.
+Use `./scripts/install.sh --no-taskbar` to keep your existing taskbar while
+still starting the HUD. `--files-only` stages an installation without activating
+the desktop or starting monitoring.
 
-The desktop starts on subsequent logins. To check the session and start it now:
+Installation starts Cyberdeck automatically in a supported graphical session.
+You can close Konsole when installation finishes. Startup is retained for every
+later login, and the session supervisor restarts an exited renderer.
+GNOME can require one logout/login to discover newly installed Shell integration;
+the saved startup/retry entries finish setup then.
 
-```bash
-"$HOME/.local/lib/desktop-monitor-v2/bin/desktop-monitor-v2" --check-session
-"$HOME/.local/lib/desktop-monitor-v2/bin/desktop-monitor-v2" --session
-```
-
-KDE/X11 startup stays in the foreground when run from a terminal. GNOME uses
-its owned Shell bridge. The installation is independent of v1; v1 files and
-services are preserved.
+Cyberdeck runs while the graphical desktop session is active. Shutdown or logout
+ends that session; it starts again when you sign in. Uninstalling stops the owned
+instance and removes its automatic startup. See [automatic startup](docs/INSTALLATION.md#automatic-startup).
 
 ## Status, updates and removal
 
-Use another terminal for controls while the renderer is running:
+You can check the installed desktop from any terminal:
 
 ```bash
 "$HOME/.local/lib/desktop-monitor-v2/bin/desktop-monitor-v2" --status
@@ -120,14 +121,8 @@ Use another terminal for controls while the renderer is running:
 "$HOME/.local/lib/desktop-monitor-v2/bin/desktop-monitor-manage" taskbar-status
 ```
 
-Before an update or removal, verify that status names the intended installation,
-stop v2 and wait until it exits:
-
-```bash
-"$HOME/.local/lib/desktop-monitor-v2/bin/desktop-monitor-v2" --stop
-```
-
-For an update, rerun the installer with the original roots and start again.
+For an update, rerun the installer with the original roots. It coordinates
+the owned renderer and restarts the updated installation automatically.
 For removal from a retained checkout:
 
 ```bash

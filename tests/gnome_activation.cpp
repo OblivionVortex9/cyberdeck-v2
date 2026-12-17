@@ -60,7 +60,7 @@ struct Fixture {
         }
         { ScopedDesktop desktop; const auto result=InstallManager::install(stage,options);if(!result.ok){error=result.message;return false;} }
         snapshot.supported=true;snapshot.version="48.4";snapshot.userExtensionsEnabled=true;
-        snapshot.extensions.insert(uuid,{true,false,true,2,2,InstallManager::gnomeExtensionPath(options.dataHome),{}});
+        snapshot.extensions.insert(uuid,{true,false,true,2,3,InstallManager::gnomeExtensionPath(options.dataHome),{}});
         snapshot.extensions.insert("unrelated@example.invalid",{true,true,true,1,1,root.filePath("unrelated-extension"),{}});
         for(const auto &dock:GnomeActivation::knownDockIds())snapshot.extensions.insert(dock,{});
         return true;
@@ -110,6 +110,101 @@ class GnomeActivationTest final:public QObject {
     Q_OBJECT
 private slots:
     void init(){QTest::failOnWarning(QRegularExpression(QStringLiteral(".*")));}
+
+    void bridgeOnlyActivationOwnsEnableWithoutChangingPreferencesOrDocks(){
+        Fixture f;QVERIFY(f.setup());
+        const auto dock=GnomeActivation::knownDockIds().first();
+        f.snapshot.extensions[dock]={true,true,true,1,1,f.root.filePath("native-dock"),{}};
+        const auto result=GnomeActivation::activateBridgeOnly(f.options,f.runtime());
+        QVERIFY2(result.ok,qPrintable(result.message));
+        QVERIFY(!QFileInfo::exists(f.prefs()));QCOMPARE(f.reloads,0);
+        QVERIFY(f.snapshot.extensions.value(f.uuid).enabled);QCOMPARE(f.ownChanges(true),1);
+        QVERIFY(f.snapshot.extensions.value(dock).enabled);
+        for(const auto &change:f.changes)QCOMPARE(change.uuid,f.uuid);
+        const auto receipt=QJsonDocument::fromJson(read(f.receipt())).object();
+        QCOMPARE(receipt.value("schemaVersion").toInt(),2);QVERIFY(receipt.value("bridgeOnly").toBool());
+        QVERIFY(!InstallManager::uninstall(f.options).ok);
+        QVERIFY(GnomeActivation::revert(f.options,f.runtime()).ok);
+        QVERIFY(!f.snapshot.extensions.value(f.uuid).enabled);QCOMPARE(f.ownChanges(false),1);
+        QVERIFY(f.snapshot.extensions.value(dock).enabled);QVERIFY(!QFileInfo::exists(f.prefs()));
+        QVERIFY(!QFileInfo::exists(f.receipt()));QCOMPARE(f.reloads,0);
+    }
+    void bridgeOnlyPreservesPriorEnabledChoiceAndLaterPreferenceBytes(){
+        Fixture f;QVERIFY(f.setup());const auto original=preference(false);QVERIFY(write(f.prefs(),original));
+        f.snapshot.extensions[f.uuid].enabled=true;f.snapshot.extensions[f.uuid].state=1;f.refresh();
+        QVERIFY(GnomeActivation::activateBridgeOnly(f.options,f.runtime()).ok);
+        QCOMPARE(read(f.prefs()),original);QCOMPARE(f.ownChanges(true),0);QCOMPARE(f.reloads,0);
+        const QByteArray later="later user preference bytes\n";QVERIFY(write(f.prefs(),later));
+        QVERIFY(GnomeActivation::revert(f.options,f.runtime()).ok);
+        QCOMPARE(read(f.prefs()),later);QVERIFY(f.snapshot.extensions.value(f.uuid).enabled);
+        QCOMPARE(f.ownChanges(false),0);QCOMPARE(f.reloads,0);
+    }
+    void bridgeOnlyPendingRetryDoesNotEnableTheTaskbarAfterLogin(){
+        Fixture f;QVERIFY(f.setup());f.snapshot.extensions[f.uuid].found=false;
+        const auto pending=GnomeActivation::activateBridgeOnly(f.options,f.runtime());
+        QVERIFY2(pending.ok,qPrintable(pending.message));
+        QVERIFY(pending.message.contains("pending-login"));QVERIFY(!QFileInfo::exists(f.prefs()));
+        QVERIFY(read(f.retry()).contains("activate-gnome-bridge --prefix"));QVERIFY(f.changes.isEmpty());
+        f.snapshot.extensions[f.uuid].found=true;f.snapshot.extensions[f.uuid].version=3;
+        QVERIFY(GnomeActivation::activateBridgeOnly(f.options,f.runtime()).ok);
+        QVERIFY(!QFileInfo::exists(f.prefs()));QVERIFY(!QFileInfo::exists(f.retry()));QCOMPARE(f.reloads,0);
+        QVERIFY(GnomeActivation::revert(f.options,f.runtime()).ok);
+        QVERIFY(!f.snapshot.extensions.value(f.uuid).enabled);
+    }
+    void explicitTaskbarActivationCanPromoteBridgeOwnershipAndRestoreTheOriginalChoices(){
+        Fixture f;QVERIFY(f.setup());const auto original=preference(false);QVERIFY(write(f.prefs(),original));
+        QVERIFY(GnomeActivation::activateBridgeOnly(f.options,f.runtime()).ok);
+        QCOMPARE(read(f.prefs()),original);QCOMPARE(f.ownChanges(true),1);
+        QVERIFY(GnomeActivation::activate(f.options,f.runtime()).ok);
+        QVERIFY(QJsonDocument::fromJson(read(f.prefs())).object().value("enabled").toBool());
+        QVERIFY(!QJsonDocument::fromJson(read(f.receipt())).object().value("bridgeOnly").toBool());
+        QVERIFY(GnomeActivation::revert(f.options,f.runtime()).ok);
+        QCOMPARE(read(f.prefs()),original);QVERIFY(!f.snapshot.extensions.value(f.uuid).enabled);
+        QCOMPARE(f.ownChanges(true),1);QCOMPARE(f.ownChanges(false),1);
+    }
+    void pendingBridgeRetryCanBePromotedWithoutLeavingAnInvalidRetryHash(){
+        Fixture f;QVERIFY(f.setup());f.snapshot.extensions[f.uuid].found=false;
+        QVERIFY(GnomeActivation::activateBridgeOnly(f.options,f.runtime()).ok);
+        QVERIFY(read(f.retry()).contains("activate-gnome-bridge"));
+        f.snapshot.extensions[f.uuid].found=true;f.snapshot.extensions[f.uuid].version=3;
+        const auto activated=GnomeActivation::activate(f.options,f.runtime());
+        QVERIFY2(activated.ok,qPrintable(activated.message));
+        QVERIFY(!QFileInfo::exists(f.retry()));
+        QVERIFY(!QJsonDocument::fromJson(read(f.receipt())).object().value("bridgeOnly").toBool());
+        QVERIFY(GnomeActivation::revert(f.options,f.runtime()).ok);
+        QVERIFY(!QFileInfo::exists(f.prefs()));QVERIFY(!f.snapshot.extensions.value(f.uuid).enabled);
+    }
+    void bridgeStartupDoesNotDowngradeAnExistingTaskbarReceipt(){
+        Fixture f;QVERIFY(f.setup());QVERIFY(GnomeActivation::activate(f.options,f.runtime()).ok);
+        const auto prefs=read(f.prefs()),receipt=read(f.receipt());const int reloads=f.reloads;
+        QVERIFY(GnomeActivation::activateBridgeOnly(f.options,f.runtime()).ok);
+        QCOMPARE(read(f.prefs()),prefs);QCOMPARE(read(f.receipt()),receipt);QCOMPARE(f.reloads,reloads);
+        QVERIFY(GnomeActivation::revert(f.options,f.runtime()).ok);
+    }
+    void legacyFullReceiptIsStillRestorableAndPreparedBridgeReceiptDoesNotAutoRetry(){
+        Fixture f;QVERIFY(f.setup());QVERIFY(GnomeActivation::activate(f.options,f.runtime()).ok);
+        auto receipt=QJsonDocument::fromJson(read(f.receipt())).object();
+        receipt.insert("schemaVersion",1);receipt.remove("bridgeOnly");QVERIFY(write(f.receipt(),QJsonDocument(receipt).toJson()));
+        QVERIFY(GnomeActivation::revert(f.options,f.runtime()).ok);
+        QVERIFY(GnomeActivation::activateBridgeOnly(f.options,f.runtime()).ok);
+        receipt=QJsonDocument::fromJson(read(f.receipt())).object();receipt.insert("state","prepared");
+        const auto bytes=QJsonDocument(receipt).toJson();QVERIFY(write(f.receipt(),bytes));
+        QVERIFY(!GnomeActivation::activateBridgeOnly(f.options,f.runtime()).ok);QCOMPARE(read(f.receipt()),bytes);
+        QVERIFY(!GnomeActivation::activate(f.options,f.runtime()).ok);QCOMPARE(read(f.receipt()),bytes);
+        QVERIFY(GnomeActivation::revert(f.options,f.runtime()).ok);
+    }
+    void appliedOldReceiptDoesNotClaimLoadedV2CodeReadyAfterUpgrade(){
+        Fixture f;QVERIFY(f.setup());QVERIFY(GnomeActivation::activateBridgeOnly(f.options,f.runtime()).ok);
+        auto receipt=QJsonDocument::fromJson(read(f.receipt())).object();receipt.insert("installedVersion",2);
+        QVERIFY(write(f.receipt(),QJsonDocument(receipt).toJson()));
+        f.snapshot.extensions[f.uuid].version=2;f.refresh();
+        const int changes=f.changes.size();
+        const auto result=GnomeActivation::activateBridgeOnly(f.options,f.runtime());
+        QVERIFY2(result.ok,qPrintable(result.message));QVERIFY(result.message.contains("pending-login"));
+        QCOMPARE(f.changes.size(),changes);QVERIFY(!QFileInfo::exists(f.prefs()));
+        QVERIFY(read(f.retry()).contains("activate-gnome-bridge --prefix"));
+    }
+
     void activationIsPerUserAndWaitsForActualActorReadiness_data(){
         QTest::addColumn<QString>("user");
         QTest::newRow("ordinary")<<QStringLiteral("cofounder");
@@ -169,13 +264,13 @@ private slots:
         QTest::addColumn<bool>("old");QTest::newRow("not-discovered")<<false;QTest::newRow("cached-old-version")<<true;
     }
     void missingOrOldExtensionIsPendingLoginUntilTheOwnedVersionIsDiscoverable(){
-        QFETCH(bool,old);Fixture f;QVERIFY(f.setup());f.snapshot.extensions[f.uuid].found=old;f.snapshot.extensions[f.uuid].version=old?1:0;
+        QFETCH(bool,old);Fixture f;QVERIFY(f.setup());f.snapshot.extensions[f.uuid].found=old;f.snapshot.extensions[f.uuid].version=old?2:0;
         const auto result=GnomeActivation::activate(f.options,f.runtime());QVERIFY2(result.ok,qPrintable(result.message));
         QVERIFY(result.message.contains("login",Qt::CaseInsensitive));QVERIFY(f.changes.isEmpty());
         QVERIFY(QFileInfo::exists(f.receipt()));QVERIFY(QFileInfo::exists(f.retry()));
         QVERIFY(QJsonDocument::fromJson(read(f.prefs())).object().value("enabled").toBool());
         QVERIFY(read(f.retry()).contains("OnlyShowIn=GNOME"));
-        f.snapshot.extensions[f.uuid].found=true;f.snapshot.extensions[f.uuid].version=2;
+        f.snapshot.extensions[f.uuid].found=true;f.snapshot.extensions[f.uuid].version=3;
         QVERIFY(GnomeActivation::activate(f.options,f.runtime()).ok);QCOMPARE(f.ownChanges(true),1);QVERIFY(!QFileInfo::exists(f.retry()));
     }
     void activationFailureRestoresPreferenceAndIntroducedEnableChoice(){

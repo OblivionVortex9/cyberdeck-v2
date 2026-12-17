@@ -30,7 +30,7 @@ constexpr int maximumBytes=262144, attempts=25;
 struct Preferences { bool existed=false, enabled=false; QByteArray bytes; };
 struct Receipt {
     QString state; Preferences previous; bool previousEnableKnown=false, previousEnabled=false, introducedEnable=false;
-    QString retryHash; int version=2;
+    QString retryHash; int version=2; bool bridgeOnly=false;
 };
 Result fail(const QString &message) { return {false,message}; }
 QString digest(const QByteArray &bytes) { return QString::fromLatin1(QCryptographicHash::hash(bytes,QCryptographicHash::Sha256).toHex()); }
@@ -92,17 +92,17 @@ QString argument(QString value)
     QString quoted=QStringLiteral("\"")+value+QStringLiteral("\"");
     return quoted.replace(QStringLiteral("\\"),QStringLiteral("\\\\"));
 }
-QByteArray retryEntry(const Options &o)
+QByteArray retryEntry(const Options &o,bool bridgeOnly=false)
 {
-    return QStringLiteral("[Desktop Entry]\nType=Application\nVersion=1.0\nName=Cyberdeck v2 GNOME activation\nNoDisplay=true\nOnlyShowIn=GNOME;\nTerminal=false\nExec=/usr/bin/env --chdir %1 -- ./desktop-monitor-manage activate-gnome --prefix %2 --data-home %3 --config-home %4\n")
-        .arg(argument(QDir(o.prefix).filePath(QStringLiteral("bin"))),argument(o.prefix),argument(o.dataHome),argument(o.configHome)).toUtf8();
+    return QStringLiteral("[Desktop Entry]\nType=Application\nVersion=1.0\nName=Cyberdeck v2 GNOME activation\nNoDisplay=true\nOnlyShowIn=GNOME;\nTerminal=false\nExec=/usr/bin/env --chdir %1 -- ./desktop-monitor-manage %5 --prefix %2 --data-home %3 --config-home %4\n")
+        .arg(argument(QDir(o.prefix).filePath(QStringLiteral("bin"))),argument(o.prefix),argument(o.dataHome),argument(o.configHome),bridgeOnly ? QStringLiteral("activate-gnome-bridge") : QStringLiteral("activate-gnome")).toUtf8();
 }
 Result saveReceipt(const Options &o,const Receipt &r)
 {
-    const QJsonObject object{{QStringLiteral("schemaVersion"),1},{QStringLiteral("prefix"),o.prefix},{QStringLiteral("dataHome"),o.dataHome},
+    const QJsonObject object{{QStringLiteral("schemaVersion"),2},{QStringLiteral("bridgeOnly"),r.bridgeOnly},{QStringLiteral("prefix"),o.prefix},{QStringLiteral("dataHome"),o.dataHome},
         {QStringLiteral("configHome"),o.configHome},{QStringLiteral("uuid"),InstallManager::gnomeExtensionId()},{QStringLiteral("state"),r.state},
         {QStringLiteral("previousPrefsExisted"),r.previous.existed},{QStringLiteral("previousPrefsBase64"),QString::fromLatin1(r.previous.bytes.toBase64())},
-        {QStringLiteral("prefsHash"),digest(enabledPreferences())},{QStringLiteral("previousEnableKnown"),r.previousEnableKnown},
+        {QStringLiteral("prefsHash"),digest(r.bridgeOnly ? r.previous.bytes : enabledPreferences())},{QStringLiteral("previousEnableKnown"),r.previousEnableKnown},
         {QStringLiteral("previousEnabled"),r.previousEnabled},{QStringLiteral("introducedEnable"),r.introducedEnable},{QStringLiteral("retryHash"),r.retryHash},
         {QStringLiteral("installedVersion"),r.version}};
     return write(receiptPath(o.prefix),QJsonDocument(object).toJson());
@@ -111,6 +111,8 @@ Result loadReceipt(const Options &o,Receipt *r)
 {
     QByteArray bytes; auto result=read(receiptPath(o.prefix),&bytes); if (!result.ok) return result;
     QJsonParseError error; const auto object=QJsonDocument::fromJson(bytes,&error).object();
+    const int schema=object.value(QStringLiteral("schemaVersion")).toInt();
+    r->bridgeOnly=schema==2 && object.value(QStringLiteral("bridgeOnly")).toBool();
     for (const auto &name : {QStringLiteral("previousPrefsExisted"),QStringLiteral("previousEnableKnown"),QStringLiteral("previousEnabled"),QStringLiteral("introducedEnable")})
         if (!object.value(name).isBool()) return fail(QStringLiteral("GNOME activation receipt contains invalid boolean ownership fields."));
     for (const auto &name : {QStringLiteral("prefix"),QStringLiteral("dataHome"),QStringLiteral("configHome"),QStringLiteral("uuid"),QStringLiteral("state"),
@@ -120,15 +122,16 @@ Result loadReceipt(const Options &o,Receipt *r)
     const auto encoded=object.value(QStringLiteral("previousPrefsBase64")).toString().toLatin1(); r->previous.bytes=QByteArray::fromBase64(encoded);
     r->previousEnableKnown=object.value(QStringLiteral("previousEnableKnown")).toBool(); r->previousEnabled=object.value(QStringLiteral("previousEnabled")).toBool();
     r->introducedEnable=object.value(QStringLiteral("introducedEnable")).toBool(); r->retryHash=object.value(QStringLiteral("retryHash")).toString(); r->version=object.value(QStringLiteral("installedVersion")).toInt();
-    if (error.error!=QJsonParseError::NoError || object.size()!=14 || object.value(QStringLiteral("schemaVersion")).toInt()!=1
+    if (error.error!=QJsonParseError::NoError || object.size()!=(schema==1 ? 14 : 15) || (schema!=1 && schema!=2)
+        || (schema==2 && !object.value(QStringLiteral("bridgeOnly")).isBool())
         || object.value(QStringLiteral("prefix")).toString()!=o.prefix || object.value(QStringLiteral("dataHome")).toString()!=o.dataHome
         || object.value(QStringLiteral("configHome")).toString()!=o.configHome || object.value(QStringLiteral("uuid")).toString()!=InstallManager::gnomeExtensionId()
         || !QStringList{QStringLiteral("prepared"),QStringLiteral("pending-login"),QStringLiteral("applied"),QStringLiteral("reverting")}.contains(r->state)
-        || object.value(QStringLiteral("prefsHash")).toString()!=digest(enabledPreferences()) || r->previous.bytes.toBase64()!=encoded
+        || object.value(QStringLiteral("prefsHash")).toString()!=digest(r->bridgeOnly ? r->previous.bytes : enabledPreferences()) || r->previous.bytes.toBase64()!=encoded
         || (!r->previous.existed && !r->previous.bytes.isEmpty()) || (r->previous.existed && !parsePreferences(r->previous.bytes,&r->previous.enabled))
         || (r->introducedEnable && (!r->previousEnableKnown || r->previousEnabled)) || (!r->previousEnableKnown && r->previousEnabled)
         || !object.value(QStringLiteral("installedVersion")).isDouble() || object.value(QStringLiteral("installedVersion")).toDouble()!=r->version || r->version<2
-        || (!r->retryHash.isEmpty() && r->retryHash!=digest(retryEntry(o))))
+        || (!r->retryHash.isEmpty() && r->retryHash!=digest(retryEntry(o,r->bridgeOnly))))
         return fail(QStringLiteral("Invalid GNOME activation receipt or mismatched roots; it was preserved."));
     return {true,{}};
 }
@@ -237,6 +240,11 @@ bool rectangle(const QJsonValue &value)
     const auto monitor=object.value(QStringLiteral("monitor")).toDouble();
     return monitor>=0 && std::floor(monitor)==monitor && object.value(QStringLiteral("width")).toDouble()>0 && object.value(QStringLiteral("height")).toDouble()>0;
 }
+bool bridgeReady(const Snapshot &s)
+{
+    const auto own=s.extensions.value(InstallManager::gnomeExtensionId());
+    return own.enabled && own.state==1 && s.bridgeAvailable && s.bridgeStatus.value(QStringLiteral("enabled")).toBool();
+}
 bool ready(const Snapshot &s)
 {
     const auto own=s.extensions.value(InstallManager::gnomeExtensionId()); const auto taskbar=s.bridgeStatus.value(QStringLiteral("taskbar")).toObject();
@@ -306,6 +314,24 @@ Result restore(const Options &o,const Runtime &r,Receipt receipt)
     result=validOwnPath(o,snapshot); if (!result.ok) return result;
     if (receipt.introducedEnable && !snapshot.userExtensionsEnabled)
         return fail(QStringLiteral("GNOME user-extension policy now blocks verification of the owned enable choice; policy and recovery receipt were preserved."));
+    if (receipt.bridgeOnly) {
+        // Bridge ownership never claims taskbar preferences or dock choices.
+        receipt.state=QStringLiteral("reverting"); result=saveReceipt(o,receipt); if (!result.ok) return result;
+        if (receipt.introducedEnable && snapshot.extensions.value(InstallManager::gnomeExtensionId()).enabled) {
+            result=r.setEnabled(InstallManager::gnomeExtensionId(),false); if (!result.ok) return result;
+            bool disabled=false;
+            for (int i=0;i<attempts;++i) {
+                result=r.inspect(o,&snapshot); if (!result.ok) return result;
+                const auto own=snapshot.extensions.value(InstallManager::gnomeExtensionId());
+                if (!own.found || !own.enabled) { disabled=true; break; }
+                r.wait(100);
+            }
+            if (!disabled) return fail(QStringLiteral("GNOME bridge enable choice was not restored; receipt retained."));
+        }
+        result=removeRetry(o,receipt); if (!result.ok) return result;
+        if (!QFile::remove(receiptPath(o.prefix))) return fail(QStringLiteral("Cannot retire the GNOME bridge activation receipt."));
+        return {true,QStringLiteral("Restored the owned GNOME bridge enable choice; taskbar preferences and docks were preserved.")};
+    }
     Preferences current; result=preferences(o,&current); if (!result.ok) return result;
     const bool owned=current.existed && digest(current.bytes)==digest(enabledPreferences());
     if (!owned && current.enabled) return fail(QStringLiteral("The user changed the enabled GNOME taskbar preference; it and the activation receipt were preserved."));
@@ -341,8 +367,8 @@ Result restore(const Options &o,const Runtime &r,Receipt receipt)
 Result pending(const Options &o,Receipt *receipt)
 {
     auto result=verifyRetry(o,*receipt); if (!result.ok) return result;
-    receipt->state=QStringLiteral("pending-login"); receipt->retryHash=digest(retryEntry(o)); result=saveReceipt(o,*receipt); if (!result.ok) return result;
-    result=write(retryAutostartPath(o.configHome),retryEntry(o),true); if (!result.ok) return result;
+    receipt->state=QStringLiteral("pending-login"); receipt->retryHash=digest(retryEntry(o,receipt->bridgeOnly)); result=saveReceipt(o,*receipt); if (!result.ok) return result;
+    result=write(retryAutostartPath(o.configHome),retryEntry(o,receipt->bridgeOnly),true); if (!result.ok) return result;
     return {true,QString::fromUtf8(QJsonDocument(QJsonObject{{QStringLiteral("state"),QStringLiteral("pending-login")},{QStringLiteral("pendingLogin"),true},
         {QStringLiteral("message"),QStringLiteral("GNOME activation is pending logout/login so Shell can discover the new extension code. The owned retry launcher will finish automatically; GNOME Shell and applications were not restarted.")}}).toJson(QJsonDocument::Compact))};
 }
@@ -391,7 +417,7 @@ Result status(const Options &options,const Runtime &input)
     }
     return {true,QString::fromUtf8(QJsonDocument(object).toJson(QJsonDocument::Compact))};
 }
-Result activate(const Options &options,const Runtime &input)
+static Result activateImpl(const Options &options,const Runtime &input,bool bridgeOnly)
 {
     Options o; auto result=InstallManager::resolveOptions(options,&o); if (!result.ok) return result;
     const auto r=resolved(input); Snapshot snapshot; result=r.inspect(o,&snapshot); if (!result.ok) return result;
@@ -400,20 +426,39 @@ Result activate(const Options &options,const Runtime &input)
     result=validOwnPath(o,snapshot); if (!result.ok) return result;
     QLockFile lock(QDir(o.prefix).filePath(QStringLiteral(".desktop-monitor-install.lock"))); lock.setStaleLockTime(0);
     if (!lock.tryLock(0)) return fail(QStringLiteral("Another v2 installation or activation operation is running."));
-    Receipt receipt; const bool existing=QFileInfo::exists(receiptPath(o.prefix)) || QFileInfo(receiptPath(o.prefix)).isSymLink();
+    Receipt receipt; bool promoted=false; const bool existing=QFileInfo::exists(receiptPath(o.prefix)) || QFileInfo(receiptPath(o.prefix)).isSymLink();
     if (existing) {
         result=loadReceipt(o,&receipt); if (!result.ok) return result;
         result=verifyRetry(o,receipt); if (!result.ok) return result;
-        Preferences current; result=preferences(o,&current); if (!result.ok) return result;
-        if (!current.existed || digest(current.bytes)!=digest(enabledPreferences())) return fail(QStringLiteral("GNOME preference changed after activation; revert the owned activation before retrying."));
-        if (receipt.state==QStringLiteral("applied") && ready(snapshot)) return {true,QStringLiteral("GNOME taskbar is already active; user preferences and extension choices were preserved.")};
-        if (receipt.state!=QStringLiteral("pending-login")) return fail(QStringLiteral("GNOME activation is unresolved; run revert-gnome before retrying."));
+        if (receipt.state!=QStringLiteral("applied") && receipt.state!=QStringLiteral("pending-login"))
+            return fail(QStringLiteral("GNOME activation is unresolved; run revert-gnome before retrying."));
+        result=installedVersion(o,&receipt.version); if (!result.ok) return result;
+        if (!bridgeOnly) {
+            Preferences current; result=preferences(o,&current); if (!result.ok) return result;
+            if (receipt.bridgeOnly) {
+                // Explicit taskbar activation promotes bridge-only ownership.
+                result=removeRetry(o,receipt); if (!result.ok) return result;
+                receipt.retryHash.clear(); promoted=true;
+                receipt.previous=current; receipt.bridgeOnly=false; receipt.state=QStringLiteral("prepared");
+                result=saveReceipt(o,receipt); if (!result.ok) return result;
+                result=write(preferencesPath(o.configHome),enabledPreferences());
+                if (!result.ok) { restore(o,r,receipt); return result; }
+            } else if (!current.existed || digest(current.bytes)!=digest(enabledPreferences()))
+                return fail(QStringLiteral("GNOME preference changed after activation; revert the owned activation before retrying."));
+        }
+        if (receipt.state==QStringLiteral("applied") && !stale(snapshot,receipt.version) && (bridgeOnly ? bridgeReady(snapshot) : ready(snapshot)))
+            return {true,bridgeOnly ? QStringLiteral("The owned GNOME renderer bridge is available; taskbar choices were preserved.")
+                                    : QStringLiteral("GNOME taskbar is already active; user preferences and extension choices were preserved.")};
+        if (receipt.state!=QStringLiteral("pending-login") && !promoted && !(receipt.state==QStringLiteral("applied") && (bridgeOnly || stale(snapshot,receipt.version)))) return fail(QStringLiteral("GNOME activation is unresolved; run revert-gnome before retrying."));
     } else {
+        receipt.bridgeOnly=bridgeOnly;
         result=installedVersion(o,&receipt.version); if (!result.ok) return result;
         result=preferences(o,&receipt.previous); if (!result.ok) return result;
         receipt.state=QStringLiteral("prepared"); result=verifyRetry(o,receipt); if (!result.ok) return result;
         result=saveReceipt(o,receipt); if (!result.ok) return result;
-        result=write(preferencesPath(o.configHome),enabledPreferences()); if (!result.ok) { QFile::remove(receiptPath(o.prefix)); return result; }
+        if (!bridgeOnly) {
+            result=write(preferencesPath(o.configHome),enabledPreferences()); if (!result.ok) { QFile::remove(receiptPath(o.prefix)); return result; }
+        }
     }
     if (stale(snapshot,receipt.version)) return pending(o,&receipt);
     const auto own=snapshot.extensions.value(InstallManager::gnomeExtensionId());
@@ -421,24 +466,28 @@ Result activate(const Options &options,const Runtime &input)
         receipt.previousEnableKnown=true; receipt.previousEnabled=own.enabled; receipt.introducedEnable=!own.enabled;
         receipt.state=QStringLiteral("prepared"); result=saveReceipt(o,receipt); if (!result.ok) return result;
     }
-    const auto rollback=[&](const Result &cause) { const auto restored=restore(o,r,receipt); return fail(cause.message+(restored.ok ? QStringLiteral(" Owned changes were rolled back.") : QStringLiteral(" Recovery receipt retained. ")+restored.message)); };
+    const auto rollback=[&](const Result &cause) { if (bridgeOnly && existing) return fail(cause.message+QStringLiteral(" Owned activation receipt retained.")); const auto restored=restore(o,r,receipt); return fail(cause.message+(restored.ok ? QStringLiteral(" Owned changes were rolled back.") : QStringLiteral(" Recovery receipt retained. ")+restored.message)); };
     if (!own.enabled) { result=r.setEnabled(InstallManager::gnomeExtensionId(),true); if (!result.ok) return rollback(result); }
     bool reloaded=false;
     for (int i=0;i<attempts;++i) {
         result=r.inspect(o,&snapshot); if (!result.ok) return rollback(result);
-        if (snapshot.bridgeAvailable && !reloaded) {
+        if (!bridgeOnly && snapshot.bridgeAvailable && !reloaded) {
             result=r.reloadTaskbar(); if (!result.ok) return rollback(result);
             reloaded=true; r.wait(0); continue;
         }
-        if (ready(snapshot)) {
+        if (bridgeOnly ? bridgeReady(snapshot) : ready(snapshot)) {
             receipt.state=QStringLiteral("applied"); result=saveReceipt(o,receipt); if (!result.ok) return rollback(result);
             result=removeRetry(o,receipt); if (!result.ok) return result;
-            return {true,QStringLiteral("Activated the current user's native GNOME hologram taskbar. GNOME Shell, applications, global extension policy and v1 files were preserved.")};
+            return {true,bridgeOnly ? QStringLiteral("Enabled the owned GNOME renderer bridge; taskbar preferences and docks were preserved.")
+                                    : QStringLiteral("Activated the current user's native GNOME hologram taskbar. GNOME Shell, applications, global extension policy and v1 files were preserved.")};
         }
         r.wait(100);
     }
-    return rollback(fail(QStringLiteral("GNOME taskbar did not confirm native readiness within its bounded startup checks.")));
+    return rollback(fail(bridgeOnly ? QStringLiteral("GNOME renderer bridge did not confirm readiness within its bounded startup checks.")
+                                    : QStringLiteral("GNOME taskbar did not confirm native readiness within its bounded startup checks.")));
 }
+Result activate(const Options &options,const Runtime &input) { return activateImpl(options,input,false); }
+Result activateBridgeOnly(const Options &options,const Runtime &input) { return activateImpl(options,input,true); }
 Result revert(const Options &options,const Runtime &input)
 {
     Options o; auto result=InstallManager::resolveOptions(options,&o); if (!result.ok) return result;

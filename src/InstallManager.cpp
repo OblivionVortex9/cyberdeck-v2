@@ -168,6 +168,14 @@ QStringList schemaThreePayloads()
 {
     return schemaTwoPayloads()+schemaThreePlasmaPayloads();
 }
+QStringList schemaFourPayloads()
+{
+    // Freeze deployed schema-4 ownership independently of future payloads.
+    QStringList files = schemaThreePayloads();
+    const QString base=QStringLiteral("share/gnome-shell/extensions/")+gnomeExtensionId()+QLatin1Char('/');
+    for (const auto &name : {QStringLiteral("taskbar.js"),QStringLiteral("stylesheet.css"),QStringLiteral("hologram.svg")}) files.append(base+name);
+    return files;
+}
 QStringList legacyIntegrationNames()
 {
     return {QStringLiteral("extension.js"), QStringLiteral("metadata.json"), QStringLiteral("install.json")};
@@ -186,8 +194,8 @@ QString loadManifest(const Options &options, Manifest *manifest)
     QJsonParseError parseError;
     const QJsonObject object = QJsonDocument::fromJson(data, &parseError).object();
     const int schema = object.value(QStringLiteral("schemaVersion")).toInt();
-    if (parseError.error != QJsonParseError::NoError || (schema != 1 && schema != 2 && schema != 3 && schema != 4)
-        || object.size() != (schema == 1 ? 6 : schema == 2 ? 8 : 9)
+    if (parseError.error != QJsonParseError::NoError || (schema != 1 && schema != 2 && schema != 3 && schema != 4 && schema != 5)
+        || object.size() != (schema == 1 ? 6 : schema == 2 ? 8 : schema == 5 ? 10 : 9)
         || object.value(QStringLiteral("appId")).toString() != applicationId()
         || object.value(QStringLiteral("prefix")).toString() != options.prefix
         || object.value(QStringLiteral("dataHome")).toString() != options.dataHome
@@ -195,7 +203,7 @@ QString loadManifest(const Options &options, Manifest *manifest)
         return QStringLiteral("Invalid manifest or installation paths do not match. Use the original --prefix, --data-home and --config-home.");
     const QJsonValue filesValue = object.value(QStringLiteral("files"));
     const QJsonArray files = filesValue.toArray();
-    const QStringList allowed = schema == 1 ? legacyPayloads() : schema == 2 ? schemaTwoPayloads() : schema == 3 ? schemaThreePayloads() : payloadPaths();
+    const QStringList allowed = schema == 1 ? legacyPayloads() : schema == 2 ? schemaTwoPayloads() : schema == 3 ? schemaThreePayloads() : schema == 4 ? schemaFourPayloads() : payloadPaths();
     if (!filesValue.isArray() || files.size() != allowed.size())
         return QStringLiteral("Manifest payload list is invalid.");
     QSet<QString> seen;
@@ -217,6 +225,14 @@ QString loadManifest(const Options &options, Manifest *manifest)
         return QStringLiteral("Manifest launcher path or permissions are invalid.");
     launcher.path = launcherFile;
     manifest->items.append(launcher);
+    if (schema >= 5) {
+        Item service;
+        const QString path = servicePath(options.configHome);
+        if (!parseRecord(object.value(QStringLiteral("service")).toObject(), path, false, &service))
+            return QStringLiteral("Manifest session service path or permissions are invalid.");
+        service.path = path;
+        manifest->items.append(service);
+    }
     if (schema >= 2) {
         const QJsonValue integration = object.value(QStringLiteral("gnomeIntegration"));
         const QJsonArray entries = integration.toArray();
@@ -434,10 +450,7 @@ QStringList plasmaPayloadPaths()
 }
 QStringList payloadPaths()
 {
-    QStringList files = schemaThreePayloads();
-    const QString base=QStringLiteral("share/gnome-shell/extensions/")+gnomeExtensionId()+QLatin1Char('/');
-    for (const auto &name : {QStringLiteral("taskbar.js"),QStringLiteral("stylesheet.css"),QStringLiteral("hologram.svg")}) files.append(base+name);
-    return files;
+    return schemaFourPayloads();
 }
 QStringList gnomePayloadPaths()
 {
@@ -470,12 +483,38 @@ QString desktopEntry(const QString &prefix)
 {
     return QStringLiteral("[Desktop Entry]\nType=Application\nVersion=1.0\nName=Desktop Monitor v2 HUD\n"
                           "Comment=Desktop-attached Linux hardware and connection health\n"
-                          "Exec=/usr/bin/env --chdir %1 -- ./desktop-monitor-v2 --session\n"
+                          "Exec=/usr/bin/env --chdir %1 -- ./desktop-monitor-manage session-start\n"
                           "NoDisplay=true\nTerminal=false\n")
         .arg(execArgument(QDir(prefix).filePath(QStringLiteral("bin"))));
 }
 
-Result install(const QString &stagedTree, const Options &options)
+QString serviceName() { return QStringLiteral("org.desktopmonitor.CyberdeckV2.service"); }
+QString servicePath(const QString &configHome)
+{
+    return QDir(configHome).filePath(QStringLiteral("systemd/user/") + serviceName());
+}
+QString serviceUnit(const Options &options)
+{
+    auto quote = [](QString text, bool command = false) {
+        text.replace(QStringLiteral("\\"), QStringLiteral("\\\\"));
+        text.replace(QStringLiteral("\""), QStringLiteral("\\\""));
+        text.replace(QStringLiteral("%"), QStringLiteral("%%"));
+        if (command) text.replace(QStringLiteral("$"), QStringLiteral("$$"));
+        return QStringLiteral("\"") + text + QStringLiteral("\"");
+    };
+    return QStringLiteral("[Unit]\nDescription=Cyberdeck v2 desktop renderer\n"
+                          "PartOf=graphical-session.target\nAfter=graphical-session-pre.target\n"
+                          "StartLimitIntervalSec=0\n\n[Service]\nType=exec\n"
+                          "ExecStart=%1 --session\n"
+                          "Environment=%2\nEnvironment=%3\n"
+                          "Restart=always\nRestartSec=3\nTimeoutStopSec=8\n"
+                          "StandardInput=null\nStandardOutput=journal\nStandardError=journal\n")
+        .arg(quote(QDir(options.prefix).filePath(QStringLiteral("bin/desktop-monitor-v2")), true),
+             quote(QStringLiteral("XDG_CONFIG_HOME=") + options.configHome),
+             quote(QStringLiteral("XDG_DATA_HOME=") + options.dataHome));
+}
+
+Result install(const QString &stagedTree, const Options &options, const std::function<Result()> &beforeWrite)
 {
     const Options paths = resolved(options);
     QString error = checkOptions(paths);
@@ -511,6 +550,9 @@ Result install(const QString &stagedTree, const Options &options)
     Item autostart{launcherPath(paths.configHome), desktopEntry(paths.prefix).toUtf8(), {}, normalMode(false)};
     autostart.hash = digest(autostart.data);
     planned.append(autostart);
+    Item service{servicePath(paths.configHome), serviceUnit(paths).toUtf8(), {}, normalMode(false)};
+    service.hash = digest(service.data);
+    planned.append(service);
     QList<Item> integration;
     if (gnome) {
         const QString portable = QDir(paths.prefix).filePath(QStringLiteral("share/gnome-shell/extensions/") + gnomeExtensionId());
@@ -553,21 +595,26 @@ Result install(const QString &stagedTree, const Options &options)
     for (const Item &item : integration) gnomeRecords.append(record(item, item.path));
     QJsonArray plasmaRecords;
     for (const Item &item : plasmaIntegration) plasmaRecords.append(record(item, item.path));
-    const QJsonObject manifest{{QStringLiteral("schemaVersion"), 4}, {QStringLiteral("appId"), applicationId()},
+    const QJsonObject manifest{{QStringLiteral("schemaVersion"), 5}, {QStringLiteral("appId"), applicationId()},
         {QStringLiteral("prefix"), paths.prefix}, {QStringLiteral("dataHome"), paths.dataHome},
         {QStringLiteral("configHome"), paths.configHome}, {QStringLiteral("files"), files},
-        {QStringLiteral("autostart"), record(autostart, autostart.path)}, {QStringLiteral("gnomeIntegration"), gnomeRecords},
+        {QStringLiteral("autostart"), record(autostart, autostart.path)},
+        {QStringLiteral("service"), record(service, service.path)}, {QStringLiteral("gnomeIntegration"), gnomeRecords},
         {QStringLiteral("plasmaIntegration"), plasmaRecords}};
     QList<Action> actions;
     for (const Item &item : planned) actions.append({item, false});
     for (const Item &item : previous.items) if (!plannedPaths.contains(item.path)) actions.append({item, true});
     // Publish ownership only after payload writes and legacy removals succeed.
     actions.append({{manifestPath(paths.prefix), QJsonDocument(manifest).toJson(), {}, normalMode(false)}, false});
+    if (beforeWrite) {
+        const auto ready = beforeWrite();
+        if (!ready.ok) return ready;
+    }
     error = apply(actions, operation);
     if (!error.isEmpty()) return failure(error);
     operation.unlock();
     removeEmpty(ownedDirectories(previous.items, paths));
-    QString message = QStringLiteral("Installed desktop-attached v2 HUD in %1\nSession autostart: %2\nNo application-menu launcher or system service was installed.")
+    QString message = QStringLiteral("Installed desktop-attached v2 HUD in %1\nSession autostart: %2\nOwned session supervision installed. No application-menu launcher or system-wide service was installed.")
                           .arg(paths.prefix, autostart.path);
     if (gnome) message += QStringLiteral("\nGNOME bridge and taskbar files installed. No extension settings were changed by file installation. The native activation helper enables the owned bridge when supported; newly discovered or updated code may require logout/login without restarting GNOME Shell.");
     message += QStringLiteral("\nOptional Plasma taskbar style and panel template installed for this user. No appearance or panel settings were changed; no panel was created. Other desktops keep their existing taskbar.");
@@ -603,13 +650,25 @@ Result uninstall(const Options &options)
     removeEmpty(ownedDirectories(previous.items, paths));
     return {true, QStringLiteral("Uninstalled v2 HUD and owned session integration, Plasma style and panel template files. Unrelated files, user settings and version 1 were preserved. No extension enable/disable, appearance or panel settings were changed.")};
 }
+Result verifyRuntimeInstallation(const Options &options, Options *resolvedOptions, bool *ownedService)
+{
+    const Options paths = resolved(options);
+    QString error = checkOptions(paths);
+    Manifest manifest;
+    if (error.isEmpty()) error = loadManifest(paths, &manifest);
+    if (error.isEmpty()) error = verifyOwned(manifest.items, false);
+    if (!error.isEmpty()) return failure(error);
+    if (ownedService) *ownedService = manifest.schema >= 5;
+    if (resolvedOptions) *resolvedOptions = paths;
+    return {true, QStringLiteral("Verified owned runtime installation.")};
+}
 Result verifyInstallation(const Options &options, Options *resolvedOptions)
 {
     const Options paths = resolved(options);
     QString error = checkOptions(paths);
     Manifest manifest;
     if (error.isEmpty()) error = loadManifest(paths, &manifest);
-    if (error.isEmpty() && manifest.schema != 3 && manifest.schema != 4)
+    if (error.isEmpty() && manifest.schema != 3 && manifest.schema != 4 && manifest.schema != 5)
         error = QStringLiteral("Update the per-user v2 installation before activating Plasma integration.");
     if (error.isEmpty()) error = verifyOwned(manifest.items, false);
     if (!error.isEmpty()) return failure(error);
@@ -628,7 +687,7 @@ Result verifyGnomeInstallation(const Options &options, Options *resolvedOptions)
 {
     const Options paths=resolved(options); QString error=checkOptions(paths); Manifest manifest;
     if (error.isEmpty()) error=loadManifest(paths,&manifest);
-    if (error.isEmpty() && (manifest.schema!=4 || !manifest.gnome))
+    if (error.isEmpty() && ((manifest.schema!=4 && manifest.schema!=5) || !manifest.gnome))
         error=QStringLiteral("Install the current GNOME bridge/taskbar integration from its GNOME session before activation.");
     if (error.isEmpty()) error=verifyOwned(manifest.items,false);
     if (!error.isEmpty()) return failure(error);

@@ -10,6 +10,8 @@ import {TaskbarController} from './taskbar.js';
 const APP_ID = 'org.desktopmonitor.DesktopMonitorV2';
 const BUS_NAME = 'org.desktopmonitor.CyberdeckV2.Gnome';
 const OBJECT_PATH = '/org/desktopmonitor/CyberdeckV2/Gnome';
+const MAX_RESTART_DELAY_MS = 30000;
+const STABLE_RUNNING_MS = 30000;
 const INTERFACE = `<node><interface name="${BUS_NAME}">
     <method name="Start"><arg type="b" direction="out"/></method>
     <method name="Stop"><arg type="b" direction="out"/></method>
@@ -31,11 +33,12 @@ export default class CyberdeckV2Gnome extends Extension {
         this._enabled = true;
         this._taskbar = new TaskbarController(this.path);
         this._taskbar.enable();
-        this._wanted = false;
+        this._wanted = true;
         this._generation = 0;
         this._state = 'stopped';
         this._error = '';
         this._api = '';
+        this._executablePath = '';
         this._client = null;
         this._process = null;
         this._windows = new Map();
@@ -44,6 +47,10 @@ export default class CyberdeckV2Gnome extends Extension {
         this._initialId = 0;
         this._startupId = 0;
         this._stopId = 0;
+        this._restartId = 0;
+        this._stableId = 0;
+        this._restartAttempt = 0;
+        this._restartDelayMs = 0;
         this._waitCancel = null;
         this._stopping = false;
         this._lastArea = null;
@@ -51,12 +58,15 @@ export default class CyberdeckV2Gnome extends Extension {
         this._export.export(Gio.DBus.session, OBJECT_PATH);
         this._busOwner = Gio.bus_own_name_on_connection(Gio.DBus.session, BUS_NAME,
             Gio.BusNameOwnerFlags.NONE, () => {
-                if (!this._enabled) return;
-                this._initialId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+                if (!this._enabled || !this._wanted) return;
+                const generation = this._generation;
+                const id = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+                    if (this._initialId !== id || generation !== this._generation) return GLib.SOURCE_REMOVE;
                     this._initialId = 0;
-                    if (this._enabled) this.Start();
+                    if (this._enabled && this._wanted) this.Start();
                     return GLib.SOURCE_REMOVE;
                 });
+                this._initialId = id;
             }, () => {
                 this._removeSource('_initialId');
                 if (this._enabled) this._fail('The Cyberdeck GNOME bridge D-Bus name could not be acquired.');
@@ -90,7 +100,7 @@ export default class CyberdeckV2Gnome extends Extension {
         for (const [object, id] of this._signals) object.disconnect(id);
         this._signals = [];
         this._clearWindows();
-        for (const key of ['_initialId', '_placementId', '_startupId', '_stopId']) this._removeSource(key);
+        for (const key of ['_initialId', '_placementId', '_startupId', '_stopId', '_restartId', '_stableId']) this._removeSource(key);
         if (this._waitCancel) this._waitCancel.cancel();
         this._waitCancel = null;
         if (this._busOwner) Gio.bus_unown_name(this._busOwner);
@@ -108,7 +118,7 @@ export default class CyberdeckV2Gnome extends Extension {
         this._wanted = false;
         this._taskbarSuspended = false;
         ++this._generation;
-        for (const key of ['_initialId', '_placementId', '_startupId', '_stopId']) this._removeSource(key);
+        for (const key of ['_initialId', '_placementId', '_startupId', '_stopId', '_restartId', '_stableId']) this._removeSource(key);
         for (const [object, id] of this._signals) object.disconnect(id);
         this._signals = [];
         this._clearWindows();
@@ -187,13 +197,60 @@ export default class CyberdeckV2Gnome extends Extension {
         return {monitor: primary.index, x: area.x, y: area.y, width: area.width, height: area.height};
     }
 
+    _scheduleRestart() {
+        if (!this._enabled || !this._wanted || this._shuttingDown || this._process || this._restartId) return;
+        this._restartDelayMs = Math.min(MAX_RESTART_DELAY_MS,
+            1000 * Math.pow(2, Math.min(this._restartAttempt, 5)));
+        ++this._restartAttempt;
+        this._state = 'restarting';
+        const generation = this._generation;
+        const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, this._restartDelayMs, () => {
+            if (this._restartId !== id || generation !== this._generation) return GLib.SOURCE_REMOVE;
+            this._restartId = 0;
+            this._restartDelayMs = 0;
+            if (this._enabled && this._wanted && !this._shuttingDown && !this._process) this.Start();
+            return GLib.SOURCE_REMOVE;
+        });
+        this._restartId = id;
+    }
+
+    _trackStability() {
+        if (!this._enabled || !this._wanted || this._stopping || !this._process
+            || !this._windows.size || this._state !== 'running') {
+            this._removeSource('_stableId');
+            return;
+        }
+        if (this._stableId) return;
+        const generation = this._generation;
+        const process = this._process;
+        const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, STABLE_RUNNING_MS, () => {
+            if (this._stableId !== id) return GLib.SOURCE_REMOVE;
+            this._stableId = 0;
+            if (this._enabled && this._wanted && !this._stopping && generation === this._generation
+                && this._process === process && this._windows.size && this._state === 'running')
+                this._restartAttempt = 0;
+            return GLib.SOURCE_REMOVE;
+        });
+        this._stableId = id;
+    }
+
     Start() {
         if (!this._enabled) return false;
         this._wanted = true;
+        this._removeSource('_initialId');
+        this._removeSource('_restartId');
+        this._restartDelayMs = 0;
         if (this._process) return !this._stopping;
+        let executable;
         try {
             this._api = this._capability();
-            const executable = this._executable();
+            executable = this._executable();
+            this._executablePath = executable;
+        } catch (error) {
+            this._fail(`Native GNOME desktop integration is unavailable: ${error.message}`);
+            return false;
+        }
+        try {
             if (!this._area()) {
                 this._state = 'waiting-for-display';
                 this._error = 'No primary monitor work area is currently available.';
@@ -221,29 +278,32 @@ export default class CyberdeckV2Gnome extends Extension {
                 let failed = false;
                 try { child.wait_finish(result); failed = !child.get_successful(); }
                 catch (_error) { failed = true; }
-                if (!this._enabled || generation !== this._generation) return;
-                const wasStopping = this._stopping;
+                if (!this._enabled || generation !== this._generation || this._process !== process) return;
                 this._clearWindows();
                 this._removeSource('_startupId');
                 this._removeSource('_stopId');
+                this._removeSource('_stableId');
                 this._process = null;
                 this._client = null;
                 this._waitCancel = null;
                 this._stopping = false;
-                if (this._state !== 'error') {
-                    this._state = wasStopping ? 'stopped' : 'error';
-                    if (!wasStopping) this._error = failed ? 'The C++ renderer exited unsuccessfully.' : 'The C++ renderer stopped.';
+                if (this._wanted) {
+                    if (this._state !== 'error')
+                        this._error = failed ? 'The C++ renderer exited unsuccessfully.' : 'The C++ renderer stopped.';
+                    this._scheduleRestart();
+                } else if (this._state !== 'error') {
+                    this._state = 'stopped';
                 }
             });
             this._startupId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 5000, () => {
                 this._startupId = 0;
-                if (!this._windows.size) this._fail('The renderer did not provide an owned native desktop surface within five seconds.');
+                if (!this._windows.size) this._fail('The renderer did not provide an owned native desktop surface within five seconds.', true);
                 return GLib.SOURCE_REMOVE;
             });
             for (const actor of global.get_window_actors()) this._consider(actor.get_meta_window());
             return true;
         } catch (error) {
-            this._fail(`Native GNOME desktop integration is unavailable: ${error.message}`);
+            this._fail(`The installed GNOME renderer could not start: ${error.message}`, true);
             return false;
         }
     }
@@ -273,11 +333,13 @@ export default class CyberdeckV2Gnome extends Extension {
                 if (this._windows.has(window)) {
                     window.disconnect(this._windows.get(window));
                     this._windows.delete(window);
+                    this._trackStability();
                 }
             });
             this._windows.set(window, id);
             this._removeSource('_startupId');
             this._state = this._place() ? 'running' : 'waiting-for-display';
+            this._trackStability();
         } catch (error) { this._fail(`Could not classify the owned desktop surface: ${error.message}`); }
     }
 
@@ -289,6 +351,7 @@ export default class CyberdeckV2Gnome extends Extension {
             else if (this._process && !this._stopping) {
                 try {
                     this._state = this._place() && this._windows.size ? 'running' : 'waiting-for-display';
+                    this._trackStability();
                 } catch (error) { this._fail(`Could not update the desktop work area: ${error.message}`); }
             }
             return GLib.SOURCE_REMOVE;
@@ -314,10 +377,16 @@ export default class CyberdeckV2Gnome extends Extension {
 
     Stop() {
         this._wanted = false;
-        return this._stop(false);
+        this._removeSource('_initialId');
+        const accepted = this._stop(false);
+        if (!this._process) this._state = 'stopped';
+        return accepted;
     }
 
     _stop(immediate) {
+        this._removeSource('_restartId');
+        this._removeSource('_stableId');
+        this._restartDelayMs = 0;
         this._removeSource('_startupId');
         this._removeSource('_stopId');
         if (!this._process) return true;
@@ -343,11 +412,16 @@ export default class CyberdeckV2Gnome extends Extension {
         return true;
     }
 
-    _fail(message) {
+    _fail(message, retryable = false) {
         this._error = message;
         this._state = 'error';
-        this._wanted = false;
+        if (!retryable) this._wanted = false;
+        this._removeSource('_initialId');
         this._stop(false);
+        if (!this._process) {
+            this._client = null;
+            if (this._wanted) this._scheduleRestart();
+        }
     }
 
     ReloadTaskbar() {
@@ -355,8 +429,20 @@ export default class CyberdeckV2Gnome extends Extension {
     }
 
     GetStatus() {
+        let pid = null;
+        try {
+            const identifier = this._process ? this._process.get_identifier() : '';
+            if (/^[1-9][0-9]*$/.test(identifier)) {
+                const number = Number(identifier);
+                if (Number.isSafeInteger(number)) pid = number;
+            }
+        } catch (_error) { /* Some subprocess adapters expose no process identifier. */ }
         return JSON.stringify({schemaVersion: 1, enabled: this._enabled, state: this._state,
             running: this._state === 'running', api: this._api, error: this._error,
+            executable: this._executablePath, pid,
+            wanted: this._wanted, childRunning: this._process !== null,
+            restartPending: Boolean(this._restartId), restartAttempt: this._restartAttempt,
+            restartDelayMs: this._restartId ? this._restartDelayMs : 0,
             ownedWindows: this._windows.size, workarea: this._lastArea,
             taskbar: this._taskbar ? this._taskbar.getStatus() : null,
             nativeValidation: 'Requires validation on the target GNOME session.'});

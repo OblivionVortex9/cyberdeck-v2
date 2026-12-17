@@ -88,16 +88,16 @@ hardcode developer-specific values to make this test work.
 Start each cycle from the real graphical session:
 
 ```bash
-"$HOME/.local/lib/desktop-monitor-v2/bin/desktop-monitor-v2" --session
+"$HOME/.local/lib/desktop-monitor-v2/bin/desktop-monitor-manage" session-start
 ```
 
-On KDE/X11, use a second terminal for status/stop while the renderer stays
-in the foreground. GNOME `--session` returns after the bridge accepts Start;
-confirm the actual owned renderer through status/bridge information.
+The session controller returns after native readiness checks; no terminal
+needs to remain open. Confirm the actual owned renderer through status/bridge
+information, including its executable and PID.
 Inspect an existing instance's status
 and executable identity before stopping it. Repeated starts should not create
-a second v2 HUD. Complete every row in each of three launches, then stop and
-wait for shutdown before the next cycle. Record Pass, Fail or Not tested.
+a second v2 HUD. Complete every row in each of three launches, then verify supervisor restart
+before the next cycle. Record Pass, Fail or Not tested.
 Skipped checks are not passes; after a bug fix repeat all three cycles.
 
 | Check | Action and expected observation |
@@ -112,16 +112,15 @@ Skipped checks are not passes; after a bug fix repeat all three cycles.
 | Refresh/scroll | Expand sensor explanations and scroll to a recognizable row partway down. Observe at least 30 seconds while values/timestamps refresh; also scroll slowly during refresh. There is no repeated jump to the top or forced scrolling when the list is unchanged. Note genuine device/list changes separately. |
 | Long content | Read long sensor/device labels and explanations. Reach first and last content with wheel/touchpad and, with dashboard focus, arrows, Page Up/Down, Home and End. No clipped/unreachable bottom or horizontal trap. Few sensors mean limited long-list coverage; record that limitation. |
 | Responsive layout | Observe the columns supported by the real work area: three at 1120 available grid pixels, two at 720, one below. Margins/scale affect available width. If other supported outputs/scales are available, record their reflow. Controlled 3/2/1 sizing and larger fonts are also tested in the test-only harness; do not claim unobserved native configurations. |
-| Status/stop | Save running `--status`, request `--stop`, and confirm the surface and its probes exit without a crash dialog. On KDE/X11 the foreground command returns; on GNOME the bridge-owned client exits. Status no longer reports a running renderer. A stop acknowledgment alone does not prove completed shutdown. Version 1 stays unchanged. |
+| Supervised restart | Save running `--status` and the verified owned renderer PID. Exercise a normal renderer exit and a crash separately; the supervisor must map a new owned native surface without a terminal, within its retry delay. Verify the replacement PID, executable and visible surface. This is a maintenance test, not a normal launch requirement. Version 1 stays unchanged. |
 | Logs | Retain terminal diagnostics and relevant compositor/bridge errors. Explain startup refusal, missing capabilities and QML warnings; a failed bridge spawn or ordinary-window fallback is not a pass. |
 
 ```bash
 "$HOME/.local/lib/desktop-monitor-v2/bin/desktop-monitor-v2" --status
-"$HOME/.local/lib/desktop-monitor-v2/bin/desktop-monitor-v2" --stop
 ```
 
 For GNOME, see [bridge status instructions](GNOME.md#control-and-status).
-Extension discovery/enablement is a manual step in that graphical session.
+The installer manages owned extension enablement; new code may require one login.
 When nobody can complete a required session action, record it as pending.
 Arrange logout/login with the device user rather than interrupting an active
 session solely to finish a check.
@@ -160,10 +159,11 @@ because it changes the real desktop state and controls the selected test
 renderer. Optional `--legacy-control` runs the old-caller negative control as a
 separately classified diagnostic; that diagnostic is not a native-action pass.
 
-Inspect the intended running v2 installation's status/executable, stop that
-instance and wait for shutdown before testing. The helper refuses an existing
-v2 instance, starts only its own selected renderer children and stops them
-afterward. Restart the installed v2 with `--session` after the checks. Version 1
+Run this helper in a separate graphical test session without an active
+installed v2 supervisor. It refuses an existing v2 instance and controls only
+its own selected renderer children. Use the supervised-restart checks above
+for an installed desktop. Normal users install through `scripts/install.sh`;
+the development helper is not needed to keep Cyberdeck running. Version 1
 does not need to be stopped or reconfigured.
 
 Capture Show Desktop changes, active-window changes and surface map/remove

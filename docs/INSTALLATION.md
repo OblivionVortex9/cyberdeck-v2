@@ -6,12 +6,16 @@ frame, taskbar entry or application-menu launcher. Window harnesses used by
 the tests are not installed. Discovery follows the current Linux account,
 device, hardware, storage, interfaces and default gateway automatically.
 
-The per-user installer runs without `sudo` and creates no system service.
+The per-user installer runs without `sudo`. KDE/X11 uses an owned user service;
+GNOME uses its owned Shell bridge. No system-wide service or login lingering is
+enabled.
 V1's project, installed theme/override files and services are preserved.
 In a supported running Plasma 6 session it activates v2's taskbar automatically,
 using a separate stock-fallback shell package and private copy of the current
 panel layout. The existing Plasma user service briefly restarts. Use
-`--no-taskbar` to install files only. GNOME Wayland 46–50 uses its owned native
+`--no-taskbar` to retain the existing taskbar while starting the HUD. Use
+`--files-only` for staged/headless installation without desktop activation or
+runtime startup. GNOME Wayland 46–50 uses its owned native
 Shell taskbar instead; new extension code may require logout/login, with an
 owned retry launcher completing activation later. GNOME Shell and user apps
 are not restarted. Unsupported desktops retain their taskbar. See
@@ -25,7 +29,7 @@ uses system Qt libraries and QML modules; this is not a bundled distribution.
 
 | Session | Selected native integration |
 | --- | --- |
-| KDE/compatible Wayland compositor advertising layer-shell | Qt 6 LayerShellQt desktop layer, when compiled into the build. |
+| KDE Plasma 6 / Wayland advertising layer-shell | Qt 6 LayerShellQt desktop layer, when compiled into the build. |
 | GNOME Wayland 46–50 | The owned extension hosts the shared renderer through Mutter's trusted-client API and adds an optional native `St` taskbar. Supported activation enables it or reports pending-login. |
 | X11 | Native X11 desktop-window role and current work area. |
 | Unsupported or missing adapter | Explicit diagnostic, with no ordinary-window fallback. |
@@ -69,28 +73,40 @@ The Plasma style and optional Add Panel layout are installed as owned per-user
 packages. Existing native panels are reused during activation; no duplicate
 panel or fixed user-specific launcher list is created.
 
-Session startup is enabled through
-`$XDG_CONFIG_HOME/autostart/org.desktopmonitor.CyberdeckV2.desktop`, falling
-back to `~/.config/autostart/`. The entry has `NoDisplay=true` and an absolute
-installation path. It is not an application-menu entry and needs no `PATH`
-change. It takes effect on later graphical logins. Installation itself does
-not start or stop the separate monitoring renderer when using direct manager
-file installation. Supported Plasma activation restarts only its existing shell
-service; GNOME activation enables the owned bridge, which manages its renderer.
+## Automatic startup
 
-From the actual graphical login session, check the adapter and start:
+After a normal installation finishes, Cyberdeck starts through the desktop
+session and Konsole can be closed. No separate launch command is required.
+The owned autostart entry under
+`$XDG_CONFIG_HOME/autostart/org.desktopmonitor.CyberdeckV2.desktop` (normally
+`~/.config/autostart/`) starts the session controller on every graphical login.
+It uses the installed paths and does not need a PATH change or menu launcher.
+
+On KDE/X11, an owned per-user systemd unit supervises the long-running renderer
+and restarts it after both a crash and a normal exit. On GNOME, the Shell bridge
+supervises its actual trusted renderer child, with a capped retry delay.
+The bridge's short startup request is not treated as the renderer process.
+
+GNOME may need one logout/login to discover new extension code. If installation
+reports pending-login, sign out and back in when convenient; the saved entries
+complete startup without a terminal. This is distinct from confirmed readiness.
+The native KDE Wayland path is checked separately from GNOME and X11; see the
+[compatibility table](../README.md#compatibility) for platform-validation limits.
+
+Monitoring continues while the graphical desktop session is active. It resumes
+automatically at the next login after logout or shutdown. Uninstalling first
+stops the owned supervisor/renderer and removes the startup files, so it cannot
+restart the removed installation. Installation/update operations verify the
+intended prefix before interrupting an existing instance.
+
+Check the installed result from a terminal:
 
 ```bash
-"$HOME/.local/lib/desktop-monitor-v2/bin/desktop-monitor-v2" --check-session
-"$HOME/.local/lib/desktop-monitor-v2/bin/desktop-monitor-v2" --session
+"$HOME/.local/lib/desktop-monitor-v2/bin/desktop-monitor-v2" --status
 ```
 
-The KDE/X11 renderer stays in the foreground when started from a terminal;
-use another terminal for status/stop commands. On GNOME, `--session` requests
-the bridge's Start operation and returns after acceptance; confirm the actual
-owned renderer through status/bridge information. Repeated starts do not create
-multiple v2 HUDs for one user. A GNOME backend label alone does not establish
-bridge readiness: inspect its status and errors too.
+Look for `running: true`, the intended installed executable and a visible desktop
+surface. Keep the installed `bin` directory together with its companion probes.
 
 When installing in GNOME, the manager also writes `extension.js`,
 `metadata.json`, `taskbar.js`, `stylesheet.css`, `hologram.svg` and generated `install.json` under
@@ -115,10 +131,8 @@ Use the executable from the intended installation prefix:
 
 | Option | Behavior |
 | --- | --- |
-| `--session` | Start the automatically selected native integration. Running with no option also uses native selection. |
 | `--check-session` | Print backend, capability reason and available GNOME bridge diagnostics. |
 | `--status` | Report current v2 HUD state; when available, this includes executable, PID, desktop-surface state, geometry and font readiness. Inspect fields as well as the exit code. |
-| `--stop` | Request shutdown of the current user's v2 HUD; it does not address version 1. |
 | `--self-test` | Load desktop QML/fonts offscreen and check four companion protocols, without normal monitoring or network probes. |
 | `--font-license` | Print the bundled JetBrains Mono license without a desktop surface. |
 | `--version` | Print program version. |
@@ -162,11 +176,15 @@ locations for that session to discover integration. `--build-dir` can be
 relative or absolute. `--jobs` is positive, defaulting to `DM_BUILD_JOBS` or 2.
 Missing dependency packages are not installed automatically.
 
-Before updating a native installation, inspect `--status` and confirm its
-executable belongs to the intended prefix, then use `--stop` and wait for
-shutdown. Rerun the installer with the original roots, then start with
-`--session`. The runtime controls address the current user's v2 instance;
-do not interrupt a different prefix/session's instance.
+For updates, rerun the installer with the original prefix/data/config roots.
+The managed update verifies ownership, pauses its own renderer, replaces the
+owned files and starts the updated installation. It must not stop an instance
+belonging to another prefix. If an update fails, retain its diagnostic and
+recovery information before retrying.
+
+Use `--files-only` for isolated packaging or staging instead of activating the
+current desktop. `--no-taskbar` only opts out of taskbar activation and still
+starts normal monitoring.
 
 The original windowed preview used schema 1 ownership with seven files and
 an application-menu launcher. After the separate candidate passes all three
@@ -174,32 +192,32 @@ native cycles, close that specific old v2 preview before migration; it predates
 the native control commands. The manager accepts that
 strict legacy schema, verifies its contents/permissions/destinations, replaces
 the shared binaries and removes only its recorded old v2 menu entry and SVG.
-Schema 4 is committed last; failed writes/removals roll back. Existing schemas 2
-and 3 retain their exact earlier ownership allowlists during upgrade. The current
+The current ownership schema is committed last; failed writes/removals roll
+back. Earlier schemas retain their exact deployed ownership allowlists during
+upgrade, including schema 4 installations that predate managed startup. The current
 payload has 24 prefix files and, on GNOME, six owned extension integration files.
 The thirteen per-user Plasma package files remain independent.
 Modified or
 unowned legacy artifacts cause refusal. Version 1 is outside this migration.
 
-## Stop and uninstall
+## Uninstall
 
-Inspect the intended native HUD, stop it and wait until it is no longer running:
+Run the retained checkout's helper:
 
 ```bash
-"$HOME/.local/lib/desktop-monitor-v2/bin/desktop-monitor-v2" --status
-"$HOME/.local/lib/desktop-monitor-v2/bin/desktop-monitor-v2" --stop
+./scripts/uninstall.sh
 ```
 
-Wait until status no longer reports a running renderer, then remove its files:
+Or remove the installation without keeping the source checkout:
 
 ```bash
-"$HOME/.local/lib/desktop-monitor-v2/bin/desktop-monitor-manage" revert-taskbar
 "$HOME/.local/lib/desktop-monitor-v2/bin/desktop-monitor-manage" uninstall
 ```
 
-The restoration command is a no-op when this manager has no owned activation.
-For an older file-only manager without that command, use the checkout's
-`scripts/uninstall.sh`, which detects its available commands.
+Uninstall verifies ownership, stops the managed renderer and waits for it to
+exit, restores the owned taskbar activation, and removes the startup and payload
+files. No separate stop or launch command is needed. Modified/unowned files or
+an unresolved restoration produce a diagnostic rather than forced removal.
 
 The installed manager works without the clone/build and infers its prefix
 from its own `bin` location and manifest. Data/config roots still resolve from
@@ -217,10 +235,10 @@ pass `--prefix` for a custom prefix and the same XDG overrides as installation.
 Removal verifies the manifest and owned file contents/permissions. It removes
 owned binaries, portable bridge/Plasma package files, autostart and recorded
 per-user GNOME/Plasma integration. It preserves settings, unrelated files/extensions,
-extension-enabled choices, system Qt packages and version 1. It does not
-implicitly stop the renderer when calling direct `uninstall`; restoration first
-reverses only owned activation choices. GNOME may need a session
-refresh before its extension listing reflects removal.
+extension-enabled choices, system Qt packages and version 1. Normal manager
+`uninstall` coordinates shutdown and restoration before removal. Only
+`--files-only` omits live session operations for isolated staging. GNOME may need
+a session refresh before its extension listing reflects removal.
 If the optional Plasma style was selected separately, choose another installed
 style before removal. User-created panels and their widget choices are retained.
 
@@ -233,8 +251,7 @@ Direct `cmake --install` only stages native payload files. It does not create
 per-user autostart, the GNOME installation record or the uninstall manifest;
 use `scripts/install.sh` for the complete workflow.
 
-An owned taskbar activation must be restored before removing its manager and
-packages. `scripts/uninstall.sh` does this automatically; direct manager users
-run `revert-taskbar` before `uninstall`. A missing receipt is a no-op on file-only
-installs. Active or unresolved receipts block direct uninstall so recovery
+Both normal uninstall entry points restore owned taskbar activation before
+removing its manager and packages. A missing receipt is a no-op on file-only
+installs. Active or unresolved receipts block low-level file removal so recovery
 information remains available.

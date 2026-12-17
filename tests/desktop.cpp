@@ -357,6 +357,23 @@ private slots:
         else if (!which.startsWith(QStringLiteral("broken"))) QCOMPARE(readFile(external), QByteArray("unrelated data\n"));
     }
 
+    void refusedControlEndpointIsDistinguishedFromAConnectedServer()
+    {
+        RuntimeArea area; QVERIFY(area.valid); RuntimeEnvironment environment(area);
+        QString error; bool unavailable=false;
+        QVERIFY(DesktopControl::request("status",error,&unavailable).isEmpty());
+        QVERIFY(unavailable); QVERIFY(!error.isEmpty());
+        ServerFixture fixture; QVERIFY(fixture.start(area));
+        error.clear(); unavailable=true;
+        const auto status=DesktopControl::request("status",error,&unavailable);
+        QVERIFY(error.isEmpty()); QVERIFY(!unavailable); QVERIFY(status.value("running").toBool());
+        fixture.process.kill(); QVERIFY(fixture.process.waitForFinished(2000));
+        error.clear(); unavailable=false;
+        QVERIFY(DesktopControl::request("status",error,&unavailable).isEmpty());
+        QVERIFY(unavailable); QVERIFY(!error.isEmpty());
+        QCOMPARE(readFile(DesktopControl::socketPath()),QByteArray());
+    }
+
     void unrelatedRegularSocketPathFileIsNotRemoved()
     {
         RuntimeArea area; QVERIFY(area.valid); RuntimeEnvironment environment(area);

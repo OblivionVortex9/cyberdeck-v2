@@ -19,7 +19,8 @@ int configured(const char *name){bool ok=false;const int code=qEnvironmentVariab
 bool record(const QString &role,const QStringList &args){
     QFile file(qEnvironmentVariable("DM_SCRIPT_LOG"));if(!file.open(QIODevice::Append))return false;
     const QJsonObject entry{{"role",role},{"args",QJsonArray::fromStringList(args)},
-        {"destdir",qEnvironmentVariableIsSet("DESTDIR")},{"installMode",qEnvironmentVariableIsSet("CMAKE_INSTALL_MODE")}};
+        {"destdir",qEnvironmentVariableIsSet("DESTDIR")},{"installMode",qEnvironmentVariableIsSet("CMAKE_INSTALL_MODE")},
+        {"program",QCoreApplication::applicationFilePath()}};
     const auto bytes=QJsonDocument(entry).toJson(QJsonDocument::Compact)+'\n';return file.write(bytes)==bytes.size();
 }
 int fakeTool(const QString &role,const QStringList &args){
@@ -39,12 +40,19 @@ int fakeTool(const QString &role,const QStringList &args){
     if(command=="--help"){
         const auto flavor=qEnvironmentVariable("DM_MOCK_MANAGER_FLAVOR","universal");
         QString help="install uninstall";
-        if(flavor=="universal")help+=" taskbar-plan activate-taskbar revert-taskbar revert-plasma revert-gnome";
+        if(flavor=="universal"||flavor=="universal-legacy")help+=" taskbar-plan activate-taskbar revert-taskbar revert-plasma revert-gnome";
+        if(flavor=="universal")help+=" session-start";
         if(flavor=="plasma"||flavor=="both")help+=" plasma-plan activate-plasma revert-plasma";
         if(flavor=="gnome"||flavor=="both")help+=" gnome-plan activate-gnome revert-gnome";
         QTextStream(stdout)<<help<<Qt::endl;return configured("DM_MOCK_HELP_CODE");
     }
-    if(command=="install")return configured("DM_MOCK_INSTALL_CODE");
+    if(command=="install"){
+        const int code=configured("DM_MOCK_INSTALL_CODE");if(code)return code;
+        const QString installed=QDir(after(args,"--prefix")).filePath("bin/desktop-monitor-manage");
+        if(!QDir().mkpath(QFileInfo(installed).absolutePath())||!QFile::copy(QCoreApplication::applicationFilePath(),installed))return 93;
+        return 0;
+    }
+    if(command=="session-start")return configured("DM_MOCK_SESSION_CODE");
     if(command=="taskbar-plan"){
         const int code=configured("DM_MOCK_PLAN_CODE");QTextStream(stdout)<<"{\"supported\":"<<(code==0?"true":"false")<<"}"<<Qt::endl;return code;
     }
@@ -123,7 +131,7 @@ private slots:
         QVERIFY(QDir().mkpath(f.build));QFile cache(QDir(f.build).filePath("CMakeCache.txt"));
         const QByteArray stale="DM_LAYER_SHELL:STRING="+QByteArray(expected=="OFF"?"ON":"OFF")+'\n';
         QVERIFY(cache.open(QIODevice::WriteOnly));QCOMPARE(cache.write(stale),stale.size());cache.close();
-        const auto run=f.run("install.sh",{"--build-dir",f.build,"--no-taskbar"});
+        const auto run=f.run("install.sh",{"--build-dir",f.build,"--files-only"});
         QVERIFY2(run.normal,run.output.constData());QCOMPARE(run.code,0);QCOMPARE(f.commands(),QStringList{"install"});
         int configurations=0;
         for(const auto &entry:f.calls())if(entry.value("role")=="cmake"){
@@ -147,28 +155,40 @@ private slots:
         QVERIFY(f.calls().isEmpty());QVERIFY(!QFileInfo::exists(f.build));
     }
     void installDispatchAndAcceptedPendingLogin_data(){
-        QTest::addColumn<int>("plan");QTest::addColumn<int>("activation");QTest::addColumn<int>("install");QTest::addColumn<bool>("optOut");QTest::addColumn<int>("exitCode");QTest::addColumn<QStringList>("commands");
-        const QStringList all{"install","taskbar-plan","activate-taskbar"},planned{"install","taskbar-plan"},files{"install"};
-        QTest::newRow("ready")<<0<<0<<0<<false<<0<<all;
-        QTest::newRow("pending-login-is-accepted")<<0<<4<<0<<false<<0<<all;
-        QTest::newRow("unsupported-keeps-file-install")<<3<<9<<0<<false<<0<<planned;
-        QTest::newRow("plan-error-propagates")<<7<<9<<0<<false<<7<<planned;
-        QTest::newRow("activation-error-propagates")<<0<<9<<0<<false<<9<<all;
-        QTest::newRow("activation-exit3-is-not-swallowed")<<0<<3<<0<<false<<3<<all;
-        QTest::newRow("install-error-prevents-plan")<<0<<0<<6<<false<<6<<files;
-        QTest::newRow("opt-out-prevents-all-activation")<<7<<9<<0<<true<<0<<files;
+        QTest::addColumn<int>("plan");QTest::addColumn<int>("activation");QTest::addColumn<int>("install");
+        QTest::addColumn<bool>("noTaskbar");QTest::addColumn<bool>("filesOnly");QTest::addColumn<int>("start");
+        QTest::addColumn<int>("exitCode");QTest::addColumn<QStringList>("commands");
+        const QStringList all{"install","taskbar-plan","activate-taskbar","session-start"};
+        const QStringList planned{"install","taskbar-plan","session-start"};
+        const QStringList withoutTaskbar{"install","session-start"},files{"install"};
+        QTest::newRow("ready-starts-owned-session")<<0<<0<<0<<false<<false<<0<<0<<all;
+        QTest::newRow("pending-taskbar-still-starts-hud")<<0<<4<<0<<false<<false<<0<<0<<all;
+        QTest::newRow("unsupported-taskbar-still-starts-hud")<<3<<9<<0<<false<<false<<0<<0<<planned;
+        QTest::newRow("plan-error-still-starts-hud")<<7<<9<<0<<false<<false<<0<<7<<planned;
+        QTest::newRow("activation-error-still-starts-hud")<<0<<9<<0<<false<<false<<0<<9<<all;
+        QTest::newRow("activation-exit3-is-not-swallowed")<<0<<3<<0<<false<<false<<0<<3<<all;
+        QTest::newRow("install-error-prevents-start")<<0<<0<<6<<false<<false<<0<<6<<files;
+        QTest::newRow("no-taskbar-still-starts-hud")<<7<<9<<0<<true<<false<<0<<0<<withoutTaskbar;
+        QTest::newRow("files-only-skips-runtime-and-taskbar")<<7<<9<<0<<false<<true<<0<<0<<files;
+        QTest::newRow("session-start-failure-propagates")<<0<<0<<0<<false<<false<<8<<8<<all;
+        QTest::newRow("pending-hud-start-is-accepted")<<0<<0<<0<<false<<false<<4<<0<<all;
+        QTest::newRow("no-taskbar-pending-hud-start-is-accepted")<<0<<0<<0<<true<<false<<4<<0<<withoutTaskbar;
+        QTest::newRow("taskbar-error-preserved-after-start-attempt")<<0<<9<<0<<false<<false<<8<<9<<all;
     }
     void installDispatchAndAcceptedPendingLogin(){
-        QFETCH(int,plan);QFETCH(int,activation);QFETCH(int,install);QFETCH(bool,optOut);QFETCH(int,exitCode);QFETCH(QStringList,commands);
-        Fixture f;QVERIFY(f.setup());f.environment.insert("DM_MOCK_PLAN_CODE",QString::number(plan));f.environment.insert("DM_MOCK_ACTIVATE_CODE",QString::number(activation));f.environment.insert("DM_MOCK_INSTALL_CODE",QString::number(install));
-        QStringList extra{"--build-dir",f.build,"--jobs","2"};if(optOut)extra.append("--no-taskbar");
+        QFETCH(int,plan);QFETCH(int,activation);QFETCH(int,install);QFETCH(bool,noTaskbar);QFETCH(bool,filesOnly);QFETCH(int,start);QFETCH(int,exitCode);QFETCH(QStringList,commands);
+        Fixture f;QVERIFY(f.setup());f.environment.insert("DM_MOCK_PLAN_CODE",QString::number(plan));f.environment.insert("DM_MOCK_ACTIVATE_CODE",QString::number(activation));f.environment.insert("DM_MOCK_INSTALL_CODE",QString::number(install));f.environment.insert("DM_MOCK_SESSION_CODE",QString::number(start));
+        QStringList extra{"--build-dir",f.build,"--jobs","2"};if(noTaskbar)extra.append("--no-taskbar");if(filesOnly)extra.append("--files-only");
         const auto run=f.run("install.sh",extra);QVERIFY2(run.normal,run.output.constData());QCOMPARE(run.code,exitCode);QCOMPARE(f.commands(),commands);
-        if(activation==4)QVERIFY(run.output.contains("Installation is complete")&&run.output.contains("log out and sign in"));
         for(const auto &entry:f.calls()){
-            const auto args=entry.value("args").toArray();QStringList values;for(const auto &value:args)values.append(value.toString());
+            QStringList values;for(const auto &value:entry.value("args").toArray())values.append(value.toString());
             if(entry.value("role")=="desktop-monitor-manage"){
                 QCOMPARE(after(values,"--prefix"),f.prefix);QCOMPARE(after(values,"--data-home"),f.data);QCOMPARE(after(values,"--config-home"),f.config);
-                if(values.value(0)=="install")QVERIFY(after(values,"--from").startsWith(f.build+"/.install-stage-"));
+                if(values.value(0)=="install"){
+                    QVERIFY(after(values,"--from").startsWith(f.build+"/.install-stage-"));
+                    QCOMPARE(values.contains("--manage-session"),!filesOnly);QCOMPARE(values.contains("--files-only"),filesOnly);
+                }
+                if(values.value(0)=="session-start")QCOMPARE(entry.value("program").toString(),QDir(f.prefix).filePath("bin/desktop-monitor-manage"));
             }
             if(entry.value("role")=="cmake"&&values.contains("--install"))QVERIFY(!entry.value("destdir").toBool()&&!entry.value("installMode").toBool());
         }
@@ -177,12 +197,13 @@ private slots:
     }
     void uninstallRestoresThroughTheAvailableManagerApi_data(){
         QTest::addColumn<QString>("flavor");QTest::addColumn<int>("revert");QTest::addColumn<int>("exitCode");QTest::addColumn<QStringList>("commands");
-        QTest::newRow("universal")<<QStringLiteral("universal")<<0<<0<<QStringList{"revert-taskbar","uninstall"};
+        QTest::newRow("modern-owned-coordinator")<<QStringLiteral("universal")<<0<<0<<QStringList{"uninstall"};
+        QTest::newRow("legacy-universal")<<QStringLiteral("universal-legacy")<<0<<0<<QStringList{"revert-taskbar","uninstall"};
         QTest::newRow("old-plasma")<<QStringLiteral("plasma")<<0<<0<<QStringList{"revert-plasma","uninstall"};
         QTest::newRow("old-gnome")<<QStringLiteral("gnome")<<0<<0<<QStringList{"revert-gnome","uninstall"};
         QTest::newRow("old-desktop-specific")<<QStringLiteral("both")<<0<<0<<QStringList{"revert-gnome","revert-plasma","uninstall"};
         QTest::newRow("old-file-only")<<QStringLiteral("file-only")<<0<<0<<QStringList{"uninstall"};
-        QTest::newRow("universal-recovery-failure")<<QStringLiteral("universal")<<9<<9<<QStringList{"revert-taskbar"};
+        QTest::newRow("legacy-universal-recovery-failure")<<QStringLiteral("universal-legacy")<<9<<9<<QStringList{"revert-taskbar"};
         QTest::newRow("legacy-recovery-failure")<<QStringLiteral("plasma")<<8<<8<<QStringList{"revert-plasma"};
     }
     void uninstallRestoresThroughTheAvailableManagerApi(){
@@ -194,6 +215,14 @@ private slots:
             QCOMPARE(values.mid(1),f.roots());
         }
     }
+    void failedConfigureOrBuildNeverInstallsOrStarts_data(){
+        QTest::addColumn<QString>("variable");QTest::newRow("configure")<<QStringLiteral("DM_MOCK_CONFIGURE_CODE");QTest::newRow("build")<<QStringLiteral("DM_MOCK_BUILD_CODE");
+    }
+    void failedConfigureOrBuildNeverInstallsOrStarts(){
+        QFETCH(QString,variable);Fixture f;QVERIFY(f.setup());f.environment.insert(variable,"7");
+        const auto result=f.run("install.sh",{"--build-dir",f.build,"--no-taskbar"});QVERIFY(result.normal);QCOMPARE(result.code,7);QVERIFY(f.commands().isEmpty());QVERIFY(!QFileInfo::exists(QDir(f.prefix).filePath("bin/desktop-monitor-manage")));
+    }
+
 };
 int main(int argc,char **argv){
     QCoreApplication app(argc,argv);const auto args=app.arguments();const QString role=QFileInfo(QString::fromLocal8Bit(argv[0])).fileName();
