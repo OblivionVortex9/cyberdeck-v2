@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: MIT; Copyright (c) 2026 Cyberdeck v2 contributors -->
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="64" viewBox="0 0 512 64">
+  <title>Cyberdeck v2 original static hologram texture</title>
+  <desc>Quiet dark scanlines and cyan/magenta registration marks. No linked images, filters or animation.</desc>
+  <g fill="#000000" opacity="0.10">
+    <rect y="2" width="512" height="3"/><rect y="10" width="512" height="3"/>
+    <rect y="18" width="512" height="3"/><rect y="26" width="512" height="3"/>
+    <rect y="34" width="512" height="3"/><rect y="42" width="512" height="3"/>
+    <rect y="50" width="512" height="3"/><rect y="58" width="512" height="3"/>
+  </g>
+  <g fill="#00f5ff" opacity="0.018">
+    <rect y="1" width="512" height="1"/><rect y="17" width="512" height="1"/>
+    <rect y="33" width="512" height="1"/><rect y="49" width="512" height="1"/>
+  </g>
+  <path d="M12 6h28m8 0h6M176 6h14m6 0h5M324 6h24m8 0h6M480 6h16" stroke="#00f5ff" opacity="0.28"/>
+  <path d="M62 58h8m126 0h18m132 0h8m124 0h20" stroke="#ff0088" opacity="0.23"/>
+</svg>

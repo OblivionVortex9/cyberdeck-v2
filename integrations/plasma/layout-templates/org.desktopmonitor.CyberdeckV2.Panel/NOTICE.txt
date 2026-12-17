@@ -1,0 +1,27 @@
+Cyberdeck v2 Panel — original optional Plasma layout template
+SPDX-License-Identifier: MIT
+Copyright (c) 2026 Cyberdeck v2 contributors
+
+This original layout script uses supported Plasma desktop scripting APIs and
+existing distribution-provided Plasma widgets. No shell implementation or
+version 1 configuration is copied into this package. Widget implementations
+remain provided and licensed by their own packages.
+
+Installing this template only makes an Add Panel option available in Plasma.
+The script runs only when the user explicitly selects Cyberdeck v2 Panel.
+It creates one new native panel, using Plasma's selected screen and available
+edge. It leaves existing panels, pinned applications and settings alone.
+The new panel is always visible, so Plasma reserves its own work area and
+maximized applications fit around it. Native task-manager defaults select
+applications for the current installation; no personal launchers are copied.
+
+The separate Cyberdeck v2 Hologram Plasma Style supplies appearance. This
+layout does not change the active style or install a GNOME panel/dock.
+Uninstalling this template removes its Add Panel option, not panels that a
+user created and then customized through Plasma.
+
+API references:
+https://develop.kde.org/docs/plasma/scripting/templates/
+https://develop.kde.org/docs/plasma/scripting/api/
+
+The MIT License in LICENSE.txt applies to this original template package.

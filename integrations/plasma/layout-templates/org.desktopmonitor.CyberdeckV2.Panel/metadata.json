@@ -1,0 +1,20 @@
+{
+    "KPackageStructure": "Plasma/LayoutTemplate",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "Cyberdeck v2 contributors"
+            }
+        ],
+        "Id": "org.desktopmonitor.CyberdeckV2.Panel",
+        "Name": "Cyberdeck v2 Panel",
+        "Description": "Native application launcher, icons-only tasks, system tray, clock and Show Desktop",
+        "Version": "2.0.0",
+        "License": "MIT",
+        "Icon": "panel"
+    },
+    "X-Plasma-ContainmentCategories": [
+        "panel"
+    ],
+    "X-Plasma-Shell": "plasmashell"
+}

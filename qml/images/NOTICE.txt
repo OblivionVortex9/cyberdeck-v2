@@ -1,0 +1,32 @@
+CyberpunkNeon.png
+
+Copied unchanged at the user's request from the version 1 repository asset:
+assets/wallpapers/CyberpunkNeon.png
+Version 1 source snapshot: cd3e944b120753c87b4f06837db3ae48bb08a1de
+
+PNG dimensions: 1672 x 941
+SHA-256: 92c160d8dabf518dbe017401b1ace6380245d59d675a6365f0fdae5053184cc0
+
+Owner-confirmed provenance and project distribution permission
+
+On 2026-12-17, the project owner confirmed that this wallpaper was generated
+using ChatGPT in the owner's own account and authorized its inclusion and
+redistribution with the Cyberdeck v2 repository, project downloads and previews.
+Keep this provenance notice with project copies of the image. This is
+owner-supplied AI-generated artwork; no human-authorship or exclusive-copyright
+claim is made by this notice.
+
+The retained C2PA metadata names OpenAI Media Service and gpt-image version
+2.0 and marks the source as trained algorithmic media. The signature has not
+been independently validated. The owner confirmation, rather than metadata
+alone, supplies the project's recorded provenance and distribution permission.
+The original PNG bytes and metadata remain unchanged.
+
+This project distribution permission is provided by the project owner. The
+Apache 2.0 source-code license and the bundled font's OFL are separate notices;
+neither is a license issued by OpenAI for this image. Recording ChatGPT as the
+generation tool does not assign repository ownership to OpenAI.
+
+OpenAI's terms describe output rights as between OpenAI and its user, to the
+extent permitted by applicable law:
+https://openai.com/policies/row-terms-of-use/#content

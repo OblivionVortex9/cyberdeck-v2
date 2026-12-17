@@ -1,0 +1,94 @@
+name: Linux builds
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    container: ${{ matrix.image }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Noble has Qt 6.4.2, but its LayerShellQt package is Qt 5.27.
+          - name: Ubuntu 24.04 / Qt 6.4 / no layer-shell
+            id: ubuntu-24-04
+            image: ubuntu:24.04
+            layer: 'OFF'
+            native_packages: ''
+          # Trixie supplies matching Qt 6.8 and LayerShellQt 6.3 packages.
+          - name: Debian 13 / Qt 6 / required layer-shell
+            id: debian-13
+            image: debian:13
+            layer: 'ON'
+            native_packages: liblayershellqtinterface-dev libwayland-dev
+    defaults:
+      run:
+        shell: bash
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      QT_QPA_PLATFORM: offscreen
+      QT_QUICK_BACKEND: software
+      QSG_RENDER_LOOP: basic
+      QML_DISABLE_DISK_CACHE: '1'
+    steps:
+      - name: Install distribution build and runtime dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential ca-certificates cmake git gzip ninja-build pkg-config \
+            qt6-base-dev qt6-declarative-dev qt6-wayland \
+            qml6-module-qtquick qml6-module-qtquick-window qml6-module-qtqml \
+            qml6-module-qtqml-models qml6-module-qtqml-workerscript \
+            qml6-module-qtquick-layouts libglib2.0-bin ${{ matrix.native_packages }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Configure and build clean Release tests
+        run: |
+          cmake -S . -B build/ci -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTING=ON -DDM_LAYER_SHELL=${{ matrix.layer }}
+          cmake --build build/ci --parallel 2
+      - name: Run the complete isolated suite
+        run: |
+          mkdir -p "$RUNNER_TEMP/cyberdeck-runtime" "$RUNNER_TEMP/cyberdeck-cache"
+          chmod 700 "$RUNNER_TEMP/cyberdeck-runtime"
+          env XDG_RUNTIME_DIR="$RUNNER_TEMP/cyberdeck-runtime" XDG_CACHE_HOME="$RUNNER_TEMP/cyberdeck-cache" \
+            ctest --test-dir build/ci --output-on-failure --output-junit "$RUNNER_TEMP/ctest.xml"
+      - name: Build and stage a Git-free source archive with tests disabled
+        run: |
+          archive="$RUNNER_TEMP/cyberdeck-source.tar.gz"
+          ./scripts/source-archive.sh --output "$archive" --prefix cyberdeck-source
+          mkdir -p "$RUNNER_TEMP/archive-source"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/archive-source"
+          source_root="$RUNNER_TEMP/archive-source/cyberdeck-source"
+          test ! -e "$source_root/.git"
+          cmake -S "$source_root" -B "$RUNNER_TEMP/archive-build" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DDM_LAYER_SHELL=${{ matrix.layer }}
+          cmake --build "$RUNNER_TEMP/archive-build" --target desktop-monitor-v2 desktop-monitor-manage --parallel 2
+          cmake --install "$RUNNER_TEMP/archive-build" --prefix "$RUNNER_TEMP/archive-stage" --component Runtime
+          test "$(find "$RUNNER_TEMP/archive-stage" -type f | wc -l)" -eq 24
+          env XDG_RUNTIME_DIR="$RUNNER_TEMP/cyberdeck-runtime" \
+            "$RUNNER_TEMP/archive-stage/bin/desktop-monitor-v2" --self-test
+          "$RUNNER_TEMP/archive-stage/bin/desktop-monitor-manage" install --from "$RUNNER_TEMP/archive-stage" \
+            --prefix "$RUNNER_TEMP/isolated-install" --data-home "$RUNNER_TEMP/isolated-data" --config-home "$RUNNER_TEMP/isolated-config"
+          "$RUNNER_TEMP/isolated-install/bin/desktop-monitor-manage" uninstall \
+            --data-home "$RUNNER_TEMP/isolated-data" --config-home "$RUNNER_TEMP/isolated-config"
+      - name: Retain test diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.id }}-${{ matrix.layer }}-logs
+          path: |
+            build/ci/Testing/Temporary/
+            ${{ runner.temp }}/ctest.xml
+          if-no-files-found: ignore
+          retention-days: 7

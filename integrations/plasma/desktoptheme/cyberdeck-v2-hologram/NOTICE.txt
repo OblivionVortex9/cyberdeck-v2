@@ -1,0 +1,31 @@
+Cyberdeck v2 Hologram — original Plasma desktop style
+SPDX-License-Identifier: MIT
+Copyright (c) 2026 Cyberdeck v2 contributors
+
+The SVG artwork, palette and package files in this directory were created
+for Cyberdeck v2. They use the project's cyan/magenta/dark visual palette.
+No artwork or shell code was copied from the version 1 sage-tron theme,
+Breeze, the local Panel.qml override, or another third-party theme.
+
+The package implements KDE's documented Plasma SVG FrameSvg conventions.
+Unspecified components intentionally fall back to the distribution's Breeze
+style; those components remain provided and licensed by their own packages.
+No icons, fonts, wallpapers, executable shell overrides or external resources
+are embedded here. SVGs use only static vector shapes and gradients.
+
+widgets/panel-background.svg is translucent. solid/ supplies an opaque panel
+for adaptive opacity; opaque/ supplies the noncompositing X11 alternative.
+Normal, focused, hovered, attention and minimized tasks have distinct frames.
+No blur or background-contrast compositor effect is required by this style.
+
+This is a Plasma desktop style, not a GNOME dock or shell theme. Installing
+it does not activate it, change panel layouts, or change wallpaper settings.
+Selecting it in Plasma Style settings affects all Plasma components that use
+the selected style. Existing legacy shell overrides may hide theme artwork.
+
+Format references:
+https://develop.kde.org/docs/plasma/theme/theme-details/
+https://develop.kde.org/docs/plasma/theme/background-svg/
+https://develop.kde.org/docs/plasma/theme/theme-elements/
+
+The MIT License in LICENSE.txt applies to the original package files.

@@ -1,0 +1,11 @@
+[Settings]
+FallbackTheme=default
+
+[AdaptiveTransparency]
+enabled=true
+
+[BlurBehindEffect]
+enabled=false
+
+[ContrastEffect]
+enabled=false

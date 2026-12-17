@@ -1,0 +1,16 @@
+{
+    "KPackageStructure": "Plasma/Theme",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "Cyberdeck v2 contributors"
+            }
+        ],
+        "Id": "cyberdeck-v2-hologram",
+        "Name": "Cyberdeck v2 Hologram",
+        "Description": "Restrained dark hologram panels with cyan and magenta circuit rails",
+        "Version": "2.0.0",
+        "License": "MIT"
+    },
+    "X-Plasma-API": "5.0"
+}

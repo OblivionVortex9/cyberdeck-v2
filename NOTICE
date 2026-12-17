@@ -1,0 +1,20 @@
+Cyberdeck v2
+Copyright 2026 Cyberdeck v2 contributors
+
+The original project source and documentation are licensed under the
+Apache License, Version 2.0, except where a separate notice applies.
+The complete license is in LICENSE.
+
+JetBrains Mono fonts retain the SIL Open Font License 1.1 in
+qml/fonts/OFL.txt. Explicitly marked Plasma packages and GNOME taskbar
+files retain their MIT notices in the corresponding integration directories.
+
+The project owner confirmed that CyberpunkNeon.png was generated in the
+owner's own ChatGPT account and authorized inclusion and redistribution
+with Cyberdeck v2, project downloads and previews. Retain the separate
+provenance and project distribution permission in qml/images/NOTICE.txt.
+See NOTICES.md for scope. This notice assigns no repository ownership
+to OpenAI.
+
+System Qt, LayerShellQt, Plasma, GNOME Shell and application icons are
+not bundled in this source distribution and retain their own licenses.

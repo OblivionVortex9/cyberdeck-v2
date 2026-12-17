@@ -1,0 +1,43 @@
+/* SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 Cyberdeck v2 contributors
+ * Original, explicitly scoped native GNOME hologram appearance. */
+.cyberdeck-v2-taskbar {
+    background-color: rgba(3, 9, 18, 0.84);
+    background-image: url("hologram.svg");
+    color: #e2f2ff;
+    border-top: 1px solid rgba(0, 245, 255, 0.76);
+    border-bottom: 1px solid rgba(255, 0, 136, 0.44);
+    padding: 3px 8px;
+    spacing: 8px;
+}
+.cyberdeck-v2-taskbar-launcher,
+.cyberdeck-v2-taskbar-app {
+    border: 1px solid transparent;
+    border-bottom: 2px solid transparent;
+    border-radius: 3px;
+    padding: 5px 9px;
+    color: #e2f2ff;
+    background-color: transparent;
+}
+.cyberdeck-v2-taskbar-launcher:hover,
+.cyberdeck-v2-taskbar-app:hover,
+.cyberdeck-v2-taskbar-launcher:focus,
+.cyberdeck-v2-taskbar-app:focus {
+    background-color: rgba(0, 245, 255, 0.08);
+    border-color: rgba(0, 245, 255, 0.45);
+}
+.cyberdeck-v2-taskbar-app.cyberdeck-v2-running {
+    border-bottom-color: rgba(0, 245, 255, 0.36);
+}
+.cyberdeck-v2-taskbar-app.cyberdeck-v2-focused {
+    background-color: rgba(0, 245, 255, 0.12);
+    border-bottom-color: #00f5ff;
+}
+.cyberdeck-v2-taskbar-apps { spacing: 4px; }
+.cyberdeck-v2-taskbar-scroll { padding: 0; }
+.cyberdeck-v2-topbar {
+    background-color: rgba(3, 9, 18, 0.90);
+    background-image: url("hologram.svg");
+    color: #e2f2ff;
+    border-bottom: 1px solid rgba(0, 245, 255, 0.54);
+}

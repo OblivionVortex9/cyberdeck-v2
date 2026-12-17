@@ -1,0 +1,13 @@
+{
+  "uuid": "cyberdeck-v2@desktopmonitor.local",
+  "name": "Cyberdeck v2 Desktop and Taskbar",
+  "description": "Native GNOME desktop integration for the shared C++/QML HUD and an optional user-configured hologram taskbar.",
+  "shell-version": [
+    "46",
+    "47",
+    "48",
+    "49",
+    "50"
+  ],
+  "version": 2
+}

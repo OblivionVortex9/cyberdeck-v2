@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: MIT; Copyright (c) 2026 Cyberdeck v2 contributors -->
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64">
+<title>Cyberdeck v2 hologram panel: native FrameSvg slices</title>
+<desc>Original static cyan and magenta rails over a dark scanline field. No filters or external resources.</desc>
+<g id="topleft"><rect x="0" y="0" width="8" height="6" fill="#030912" opacity="0.76" /><polyline points="0,4 4,0 8,0" fill="none" stroke="#00f5ff" stroke-width="1" opacity="0.72"/></g>
+<g id="top"><rect x="8" y="0" width="64" height="6" fill="#030912" opacity="0.76" /><rect x="8" y="0" width="64" height="1" fill="#00f5ff" opacity="0.8" /><rect x="8" y="1" width="64" height="2" fill="#00f5ff" opacity="0.035" /><rect x="12" y="4" width="12" height="1" fill="#00f5ff" opacity="0.35" /><rect x="52" y="4" width="4" height="1" fill="#ff0088" opacity="0.5" /></g>
+<g id="topright"><rect x="72" y="0" width="8" height="6" fill="#030912" opacity="0.76" /><polyline points="72,0 76,0 80,4" fill="none" stroke="#00f5ff" stroke-width="1" opacity="0.72"/></g>
+<g id="left"><rect x="0" y="6" width="8" height="32" fill="#030912" opacity="0.76" /><rect x="2" y="6" width="1" height="32" fill="#00f5ff" opacity="0.32" /></g>
+<g id="center"><rect x="8" y="6" width="64" height="32" fill="#030912" opacity="0.76" /><rect x="8" y="7" width="64" height="3" fill="#000000" opacity="0.1" /><rect x="8" y="15" width="64" height="3" fill="#000000" opacity="0.1" /><rect x="8" y="23" width="64" height="3" fill="#000000" opacity="0.1" /><rect x="8" y="31" width="64" height="3" fill="#000000" opacity="0.1" /><rect x="8" y="7" width="64" height="1" fill="#00f5ff" opacity="0.012" /></g>
+<g id="right"><rect x="72" y="6" width="8" height="32" fill="#030912" opacity="0.76" /><rect x="77" y="6" width="1" height="32" fill="#00f5ff" opacity="0.32" /></g>
+<g id="bottomleft"><rect x="0" y="38" width="8" height="6" fill="#030912" opacity="0.76" /><polyline points="0,40 4,43 8,43" fill="none" stroke="#00f5ff" stroke-width="1" opacity="0.72"/></g>
+<g id="bottom"><rect x="8" y="38" width="64" height="6" fill="#030912" opacity="0.76" /><rect x="8" y="43" width="64" height="1" fill="#00f5ff" opacity="0.55" /><rect x="8" y="40" width="64" height="1" fill="#ff0088" opacity="0.25" /><rect x="36" y="39" width="14" height="1" fill="#39ff88" opacity="0.23" /></g>
+<g id="bottomright"><rect x="72" y="38" width="8" height="6" fill="#030912" opacity="0.76" /><polyline points="72,43 76,43 80,40" fill="none" stroke="#00f5ff" stroke-width="1" opacity="0.72"/></g>
+<rect x="84" y="0" width="1" height="1" fill="#ff0000" opacity="1" id="hint-tile-center"/>
+<rect x="84" y="4" width="4" height="1" fill="#ff0000" opacity="1" id="hint-left-margin"/>
+<rect x="84" y="8" width="4" height="1" fill="#ff0000" opacity="1" id="hint-right-margin"/>
+<rect x="84" y="12" width="1" height="4" fill="#ff0000" opacity="1" id="hint-top-margin"/>
+<rect x="88" y="12" width="1" height="4" fill="#ff0000" opacity="1" id="hint-bottom-margin"/>
+</svg>
