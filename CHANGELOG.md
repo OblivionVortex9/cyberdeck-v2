@@ -17,6 +17,8 @@ approved project distribution on 2026-12-17; see [NOTICES.md](NOTICES.md).
   distro CI configuration and deterministic source archives.
 - Qt 6.4-compatible GNOME activation argument quoting, preserving literal user
   paths and the existing escaping behavior.
+- Explicit buffered-write error checks before atomic commits, preserving
+  installer and desktop-activation rollback behavior on Qt 6.4.
 
 Implementation checkpoints and verification receipts are indexed in
 [the documentation](docs/README.md).

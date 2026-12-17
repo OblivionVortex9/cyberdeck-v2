@@ -57,7 +57,7 @@ Unsupported sessions report a diagnostic.
 For Debian/Ubuntu:
 
 ```bash
-sudo apt install build-essential cmake ninja-build pkg-config \
+sudo apt install build-essential cmake ninja-build pkg-config git \
   qt6-base-dev qt6-declarative-dev qt6-wayland \
   qml6-module-qtquick qml6-module-qtquick-window qml6-module-qtqml \
   qml6-module-qtqml-models qml6-module-qtqml-workerscript \
@@ -165,9 +165,10 @@ For a local source download from a clean, committed Git checkout:
 
 The archive contains the selected commit's tracked files, with no `.git`,
 build directories or private workspace logs. The tool prints its commit and
-SHA-256 and refuses to overwrite an existing archive. The CI workflow is
-configured for Ubuntu 24.04 without LayerShellQt and Debian 13 with it; CI
-configuration alone is not a completed run on those platforms.
+SHA-256 and refuses to overwrite an existing archive. The completed Ubuntu 24.04
+and Debian 13 source-build, test and archive checks are recorded in
+[the publication receipt](docs/PUBLICATION.md). These container checks do not
+replace the native desktop validation limits above.
 
 ## Licenses
 

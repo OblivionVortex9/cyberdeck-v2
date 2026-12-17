@@ -26,6 +26,7 @@
 - [Recent native GNOME verification](GNOME_TASKBAR.md)
 - [Source repository cleanup and download checks](REPOSITORY_READINESS.md)
 - [Wallpaper distribution confirmation and refreshed downloads](WALLPAPER_DISTRIBUTION.md)
+- [Public source preview and distro verification](PUBLICATION.md)
 - [Task checkpoints](TASKS.md) and [changelog](../CHANGELOG.md)
 
 Verification receipts describe a particular source checkpoint and environment.
